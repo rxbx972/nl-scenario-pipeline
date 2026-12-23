@@ -44,7 +44,10 @@ def update_test_user_b_id():
 
 
 def main():
-    update_test_user_b_id()
+    unique_id = update_test_user_b_id()
+    if not unique_id:
+        sys.exit(1)
+    print(unique_id)
 
 
 if __name__ == "__main__":
