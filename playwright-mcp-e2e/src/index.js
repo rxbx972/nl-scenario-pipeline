@@ -9,6 +9,13 @@ import { runStepWithRules } from './runners/rules.js';
 import { runStepWithLlm } from './runners/llm.js';
 import { parseArgs, printHelp, generateUniqueId, getAllowedOrigins } from './config.js';
 
+function redactSecrets(text, testData) {
+  if (!text) return text;
+  return [testData.test_users.A.password, testData.test_users.B.password, testData.test_users.B.initial_password]
+    .filter(Boolean)
+    .reduce((result, secret) => result.split(secret).join('********'), text);
+}
+
 async function main() {
   const args = parseArgs(process.argv);
 
@@ -58,7 +65,7 @@ async function main() {
       const expected = replacePlaceholders(row['Expected Result'], testData);
 
       console.log(`--- Step ${stepId} ---`);
-      console.log(`Step: ${step}`);
+      console.log(`Step: ${redactSecrets(step, testData)}`);
 
       const started = Date.now();
       try {
@@ -69,11 +76,11 @@ async function main() {
           await runStepWithRules(browser, step, expected, testData);
           console.log('✓ 완료');
         }
-        log.push({ stepId, step, status: 'passed', ms: Date.now() - started });
+        log.push({ stepId, step: redactSecrets(step, testData), status: 'passed', ms: Date.now() - started });
       } catch (err) {
         failed = true;
         console.error(`✗ ${err.message}`);
-        log.push({ stepId, step, status: 'failed', error: err.message, ms: Date.now() - started });
+        log.push({ stepId, step: redactSecrets(step, testData), status: 'failed', error: err.message, ms: Date.now() - started });
 
         const screenshot = await mcpClient.callTool('browser_take_screenshot', {
           filename: path.join(resultsDir, `step-${stepId}-failed.png`),

@@ -14,10 +14,19 @@ const REQUIRED_ENV_VARS = [
   'BASE_URL',
   'TEST_USER_A_ID',
   'TEST_USER_A_PASSWORD',
+  'TEST_USER_B_ID',
   'TEST_USER_B_PASSWORD',
   'TEST_USER_B_NAME',
   'TEST_USER_B_INITIAL_PASSWORD',
 ];
+
+function syncTestUserBIdFromFile() {
+  if (!fs.existsSync(ENV_PATH)) return;
+  const match = fs.readFileSync(ENV_PATH, 'utf8').match(/^TEST_USER_B_ID=(.*)$/m);
+  if (match && match[1].trim()) {
+    process.env.TEST_USER_B_ID = match[1].trim();
+  }
+}
 
 export function validateEnv() {
   const missing = REQUIRED_ENV_VARS.filter((name) => !process.env[name]);
@@ -49,6 +58,7 @@ function applyEnvConfig(testData) {
 }
 
 export function loadTestData({ validate = true } = {}) {
+  syncTestUserBIdFromFile();
   if (validate) validateEnv();
   if (!fs.existsSync(TEST_DATA_PATH)) {
     throw new Error('test-data/test-data.json 파일이 필요합니다.');

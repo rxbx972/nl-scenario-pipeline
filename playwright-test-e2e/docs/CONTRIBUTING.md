@@ -11,7 +11,7 @@
 | `executeScenario()` | Step 텍스트 패턴 매칭으로 UI 조작·검증 |
 | `performLogin()` | 공통 로그인 |
 | `navigateToUserManagement()` | 사용자 관리 화면 이동 |
-| `navigateToUserRegistration()` | 사용자 등록 화면 이동 |
+| `navigateToUserRegistration()` | 사용자 목록 `+ 추가`로 사용자 추가 화면 열기 |
 
 ## 시나리오 CSV 작성 (QA)
 

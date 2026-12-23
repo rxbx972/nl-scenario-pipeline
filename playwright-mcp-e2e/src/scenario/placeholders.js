@@ -20,6 +20,7 @@ export function replacePlaceholders(text, testData) {
 
   const vm = testData.validation_messages;
   result = result.replace(/{validation_messages\.name_min_length}/g, vm.name_min_length);
+  result = result.replace(/{validation_messages\.name_charset}/g, vm.name_charset);
   result = result.replace(/{validation_messages\.success_registration}/g, vm.success_registration);
   result = result.replace(/{validation_messages\.name_required}/g, vm.name_required);
   result = result.replace(/{validation_messages\.id_required}/g, vm.id_required);

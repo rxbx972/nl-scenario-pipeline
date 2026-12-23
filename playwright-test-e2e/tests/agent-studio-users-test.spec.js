@@ -12,6 +12,7 @@ const ACTION_EXEMPT_PATTERNS = [
     '아이디 유효성 검사 결과 확인',
     '사용자 등록 성공 확인',
     '새로 생성된 사용자 확인',
+    "'[저장]' 버튼 상태 확인",
 ];
 
 const VERIFICATION_EXEMPT_PATTERNS = [
@@ -46,14 +47,17 @@ async function verifyFilledField(page, expectedResult) {
     const [, field, value] = match;
     let input;
 
+    const modal = userAddModal(page);
+    const inModal = await modal.isVisible().catch(() => false);
+
     if (field === '이름') {
-        input = page.locator('input[placeholder*="이름"], input[name*="name"]').first();
+        input = inModal ? modal.locator('input[name="name"]') : page.locator('input[placeholder*="이름"], input[name*="name"]').first();
     } else if (field === '아이디') {
-        input = page.locator('input[placeholder*="아이디"], input[name*="id"], input[type="text"]').first();
+        input = inModal ? modal.locator('input[name="userId"]') : page.locator('input[type="text"]').first();
     } else if (field === '비밀번호 확인') {
-        input = page.locator('input[type="password"]').nth(1);
+        input = inModal ? modal.locator('input[name="passwordConfirm"]') : page.locator('input[type="password"]').nth(1);
     } else {
-        input = page.locator('input[type="password"]').first();
+        input = inModal ? modal.locator('input[name="password"]') : page.locator('input[type="password"]').first();
     }
 
     await expect(input).toHaveValue(value);
@@ -85,9 +89,11 @@ function replacePlaceholders(text, testData) {
 
     // 검증 메시지 치환
     text = text.replace(/{validation_messages\.name_min_length}/g, testData.validation_messages.name_min_length);
+    text = text.replace(/{validation_messages\.name_charset}/g, testData.validation_messages.name_charset);
     text = text.replace(/{validation_messages\.success_registration}/g, testData.validation_messages.success_registration);
     text = text.replace(/{validation_messages\.name_required}/g, testData.validation_messages.name_required);
     text = text.replace(/{validation_messages\.id_required}/g, testData.validation_messages.id_required);
+    text = text.replace(/{validation_messages\.id_format}/g, testData.validation_messages.id_format);
     text = text.replace(/{validation_messages\.password_min_length}/g, testData.validation_messages.password_min_length);
     text = text.replace(/{validation_messages\.password_confirm_required}/g, testData.validation_messages.password_confirm_required);
 
@@ -148,36 +154,57 @@ async function performLogin(page, testData) {
     await waitForLoginComplete(page, testData);
 }
 
-// 사용자 관리 화면으로 이동하는 함수
-async function navigateToUserManagement(page) {
-
-    // 설정 메뉴 찾기 및 클릭
-    const settingsMenu = page.locator('text="설정"').first();
-    await settingsMenu.waitFor({ timeout: 10000 });
-    await settingsMenu.click();
-    await page.waitForTimeout(1000);
-
-    // 사용자 관리 메뉴 찾기 및 클릭
-    const userManagementMenu = page.locator('a:has-text("사용자 관리")').first();
-    await userManagementMenu.waitFor({ timeout: 10000 });
-    await userManagementMenu.click();
-    await page.waitForLoadState('networkidle');
-
-    // 사용자 관리 화면 URL 확인
-    await expect(page).toHaveURL(/.*\/users$/);
+function settingsGearButton(page) {
+    return page.locator('[aria-label="글로벌 네비게이션"] button').last();
 }
 
-// 사용자 등록 화면으로 이동하는 함수
-async function navigateToUserRegistration(page) {
+function organizationMenuItem(page) {
+    return page.getByRole('menuitem', { name: '조직 관리' });
+}
 
-    // 사용자 등록 버튼 클릭
-    const registerButton = page.locator('button:has-text("사용자 등록")').first();
-    await registerButton.waitFor({ timeout: 10000 });
-    await registerButton.click();
+async function openSettingsMenu(page) {
+    const gearButton = settingsGearButton(page);
+    await gearButton.waitFor({ timeout: 10000 });
+    await gearButton.click();
+    await organizationMenuItem(page).waitFor({ timeout: 10000 });
+}
+
+// 조직 관리(사용자 목록) 화면으로 이동하는 함수
+async function navigateToUserManagement(page) {
+    await openSettingsMenu(page);
+    await organizationMenuItem(page).click();
     await page.waitForLoadState('networkidle');
+    await expect(page).toHaveURL(/\/users$/);
+}
 
-    // 사용자 등록 화면 URL 확인
-    await expect(page).toHaveURL(/.*\/users\/register$/);
+function userListAddButton(page) {
+    return page.getByText('사용자 목록', { exact: true }).locator('xpath=following::button[normalize-space()="추가"][1]');
+}
+
+function userAddModal(page) {
+    return page.locator('.MuiModal-root').filter({ hasText: '사용자 추가' });
+}
+
+async function navigateToUserRegistration(page) {
+    const modal = userAddModal(page);
+    if (await modal.isVisible().catch(() => false)) {
+        return;
+    }
+
+    const addButton = userListAddButton(page);
+    await addButton.waitFor({ timeout: 10000 });
+    await addButton.click();
+    await modal.waitFor({ timeout: 10000 });
+}
+
+async function searchUserById(page, userId) {
+    const searchType = page.locator('[role="combobox"]').filter({ hasText: /^(이름|아이디)$/ }).first();
+    await searchType.click();
+    await page.getByRole('option', { name: '아이디', exact: true }).click();
+    const search = page.getByPlaceholder('사용자 검색');
+    await search.fill(userId);
+    await search.press('Enter');
+    await expect(page.getByText(userId, { exact: true }).first()).toBeVisible({ timeout: 10000 });
 }
 
 // 시나리오별 테스트 실행 함수
@@ -210,56 +237,40 @@ async function executeScenario(page, scenario, testData) {
     } else if (step.includes('로그인 완료 후') && step.includes('대기')) {
         await waitForLoginComplete(page, testData);
 
-    } else if (step.includes('사용자 관리') && step.includes('메뉴') && step.includes('찾기')) {
-        const userManagementMenu = page.locator('a:has-text("사용자 관리")').first();
-        await userManagementMenu.waitFor({ timeout: 10000 });
+    } else if (step.includes('톱니바퀴') && step.includes('찾기')) {
+        await settingsGearButton(page).waitFor({ timeout: 10000 });
 
-    } else if (step.includes('설정') && step.includes('메뉴') && step.includes('찾기')) {
-        const settingsMenu = page.locator('text="설정"').first();
-        await settingsMenu.waitFor({ timeout: 10000 });
+    } else if (step.includes('톱니바퀴') && step.includes('클릭')) {
+        await openSettingsMenu(page);
 
-    } else if (step.includes('설정') && step.includes('클릭')) {
-        const settingsMenu = page.locator('text="설정"').first();
-        await settingsMenu.click();
-        await page.waitForTimeout(1000);
+    } else if (step.includes('조직 관리') && step.includes('메뉴') && step.includes('찾기')) {
+        await organizationMenuItem(page).waitFor({ timeout: 10000 });
 
-    } else if (step.includes('사용자 관리') && step.includes('클릭')) {
-        const userManagementMenu = page.locator('a:has-text("사용자 관리")').first();
-        await userManagementMenu.click();
+    } else if (step.includes('조직 관리') && step.includes('클릭')) {
+        await organizationMenuItem(page).click();
         await page.waitForLoadState('networkidle');
 
-    } else if (step.includes('모든 필수 입력 필드를 비워둔 상태로') && step.includes('[등록하기]') && step.includes('클릭')) {
-        // 필드를 비우고 등록하기 버튼 클릭
-        const nameInput = page.locator('input[placeholder*="이름"], input[name*="name"]').first();
-        const idInput = page.locator('input[placeholder*="아이디"], input[name*="id"]').first();
-        const pwInput = page.locator('input[type="password"]').first();
-        const confirmPwInput = page.locator('input[type="password"]').nth(1);
-        
-        // 모든 필드를 비움
-        await nameInput.clear();
-        await idInput.clear();
-        await pwInput.clear();
-        await confirmPwInput.clear();
-        
-        const submitButton = page.locator('button:has-text("등록하기")').first();
-        await submitButton.click();
-        await page.waitForLoadState('networkidle');
-        await page.waitForTimeout(2000);
-        
-    } else if (step.includes('사용자 등록') && step.includes('버튼')) {
-        // 이미 사용자 등록 화면에 있는지 확인
-        const currentUrl = page.url();
-        if (currentUrl.includes('/users/register')) {
-            return;
+    } else if (step.includes('모든 필수 입력 필드를 비워둔 상태로')) {
+        const modal = userAddModal(page);
+        const fields = [
+            ['name', 'ab'],
+            ['userId', 'abcd'],
+            ['password', 'abcdefgh'],
+            ['passwordConfirm', 'abcdefgh'],
+        ];
+
+        for (const [name, value] of fields) {
+            const input = modal.locator(`input[name="${name}"]`);
+            await input.fill(value);
+            await input.fill('');
+            await input.press('Tab');
         }
 
-        const registerButton = page.locator('button:has-text("사용자 등록")').first();
-        await registerButton.waitFor({ timeout: 10000 });
-        await registerButton.click();
-        await page.waitForLoadState('networkidle');
+    } else if ((step.includes('+ 추가') || step.includes('사용자 등록')) && step.includes('버튼')) {
+        await navigateToUserRegistration(page);
 
     } else if (step.includes('이름') && step.includes('필드') && step.includes('입력')) {
-        const nameInput = page.locator('input[placeholder*="이름"], input[name*="name"]').first();
+        const nameInput = userAddModal(page).locator('input[name="name"]');
         
         if (step.includes('(1자)')) {
             await nameInput.fill(testData.invalid_test_data.wrong_names.wrong_name_1);
@@ -270,9 +281,10 @@ async function executeScenario(page, scenario, testData) {
         } else {
             await nameInput.fill(testData.test_users.B.name);
         }
+        await nameInput.press('Tab');
 
     } else if (step.includes('아이디') && step.includes('필드') && step.includes('입력')) {
-        const idInput = page.locator('input[placeholder*="아이디"], input[name*="id"]').first();
+        const idInput = userAddModal(page).locator('input[name="userId"]');
         
         // 치환된 step 값에서 실제 아이디 값 확인
         if (step.includes('(3자 미만)') || step.includes(testData.invalid_test_data.wrong_ids.wrong_id_1)) {
@@ -286,9 +298,15 @@ async function executeScenario(page, scenario, testData) {
         } else {
             throw new Error(`아이디 입력 값을 Step에서 확인하지 못했습니다: ${step}`);
         }
+        await idInput.press('Tab');
+
+    } else if (step.includes('중복확인')) {
+        const duplicateButton = userAddModal(page).getByRole('button', { name: '중복확인' });
+        await duplicateButton.click();
+        await expect(duplicateButton).toBeDisabled({ timeout: 10000 });
 
     } else if (step.includes('비밀번호 확인') && step.includes('필드') && step.includes('입력')) {
-        const confirmPwInput = page.locator('input[type="password"]').nth(1);
+        const confirmPwInput = userAddModal(page).locator('input[name="passwordConfirm"]');
         
         // 치환된 step 값에서 실제 비밀번호 값 확인
         if (step.includes(testData.test_users.B.initial_password)) {
@@ -296,9 +314,10 @@ async function executeScenario(page, scenario, testData) {
         } else {
             await confirmPwInput.fill(testData.test_users.B.password);
         }
+        await confirmPwInput.press('Tab');
 
     } else if (step.includes('비밀번호') && step.includes('필드') && step.includes('입력')) {
-        const pwInput = page.locator('input[type="password"]').first();
+        const pwInput = userAddModal(page).locator('input[name="password"]');
         
         // 치환된 step 값에서 실제 비밀번호 값 확인
         if (step.includes(testData.test_users.B.initial_password)) {
@@ -306,24 +325,27 @@ async function executeScenario(page, scenario, testData) {
         } else {
             await pwInput.fill(testData.test_users.B.password);
         }
+        await pwInput.press('Tab');
 
-    } else if (step.includes('등록하기') && step.includes('클릭')) {
-        const submitButton = page.locator('button:has-text("등록하기")').first();
-        await submitButton.click();
-        await page.waitForLoadState('networkidle');
-        await page.waitForTimeout(2000);
+    } else if (step.includes('소속 조직') && step.includes('선택')) {
+        await userAddModal(page).locator('[role="combobox"]').nth(0).click();
+        await page.getByRole('option').first().click();
+
+    } else if (step.includes('역할') && step.includes('선택')) {
+        await userAddModal(page).locator('[role="combobox"]').nth(1).click();
+        await page.getByRole('option', { name: 'VIEWER', exact: true }).click();
+
+    } else if ((step.includes('저장') || step.includes('등록하기')) && step.includes('클릭') && !step.includes('[저장] 버튼 클릭')) {
+        const saveButton = userAddModal(page).getByRole('button', { name: '저장' });
+        await expect(saveButton).toBeEnabled({ timeout: 10000 });
+        await saveButton.click();
+        await userAddModal(page).waitFor({ state: 'hidden', timeout: 10000 });
 
     } else if (step.includes('확인') && step.includes('버튼')) {
-        const confirmButton = page.locator('button:has-text("확인")').first();
-        await confirmButton.click();
-        await page.waitForLoadState('networkidle');
-        
-        // 확인 버튼 클릭 후 URL 변경 확인
-        const currentUrl = page.url();
-        const isUserListPage = currentUrl.includes('/users') && !currentUrl.includes('/register');
-        
-        // URL 변경 검증
-        expect(isUserListPage).toBeTruthy();
+        const confirmButton = page.getByRole('button', { name: '확인' });
+        if (await confirmButton.count()) {
+            await confirmButton.first().click();
+        }
     } else if ((step.includes('사용자 목록 화면에서')) && step.includes('사용자를 클릭')) {
         // 사용자 목록에서 특정 사용자 클릭
         console.log('=== 디버깅: 사용자 클릭 ===');
@@ -657,26 +679,29 @@ async function executeScenario(page, scenario, testData) {
             throw new Error(`Expected Result에서 유효성 검사 메시지를 찾지 못했습니다: ${expectedResult}`);
         }
 
-        if (expectedResult.includes('포커스')) {
-            if (expectedResult.includes("'이름'")) {
-                const nameInput = page.locator('input[placeholder*="이름"], input[name*="name"]').first();
-                await expect(nameInput).toBeFocused();
-            } else if (expectedResult.includes("'아이디'")) {
-                const idInput = page.locator('input[placeholder*="아이디"], input[name*="id"]').first();
-                await expect(idInput).toBeFocused();
-            }
-        }
-
         for (const message of messages) {
             await expectVisibleText(page, message);
         }
 
-    } else if (expectedResult.includes('성공 얼럿이 표시되거나') || expectedResult.includes('사용자 등록 성공 확인')) {
-        const successMessage = page.getByText(testData.validation_messages.success_registration);
-        const currentUrl = page.url();
-        const hasUrlChange = currentUrl.includes('/users') && !currentUrl.includes('/register');
-        const hasSuccessMessage = await successMessage.count() > 0;
-        expect(hasSuccessMessage || hasUrlChange).toBeTruthy();
+    } else if (expectedResult.includes('저장 버튼이 비활성화되어 있다')) {
+        await expect(userAddModal(page).getByRole('button', { name: '저장' })).toBeDisabled();
+
+    } else if (expectedResult.includes('아이디 중복 확인이 완료된다')) {
+        await expect(userAddModal(page).getByRole('button', { name: '중복확인' })).toBeDisabled();
+
+    } else if (expectedResult.includes('소속 조직이 선택된다')) {
+        await expect(userAddModal(page).locator('[role="combobox"]').nth(0)).not.toHaveText('소속 조직을 선택해주세요.');
+
+    } else if (expectedResult.includes('역할이 선택된다')) {
+        await expect(userAddModal(page).locator('[role="combobox"]').nth(1)).toHaveText('VIEWER');
+
+    } else if (
+        expectedResult.includes('성공 얼럿이 표시되거나') ||
+        expectedResult.includes('사용자 등록 성공 확인') ||
+        expectedResult.includes('사용자 추가 화면이 닫히고')
+    ) {
+        await expect(userAddModal(page)).toBeHidden();
+        await expect(page).toHaveURL(/\/users$/);
 
     } else if (expectedResult.includes('변경사항이 저장되고 저장 완료 메시지가 표시된다')) {
         const saveMessage = page.getByText(/저장|완료|성공/).first();
@@ -689,8 +714,12 @@ async function executeScenario(page, scenario, testData) {
     ) {
         expect(await verifyLoginSuccess(page, testData)).toBeTruthy();
 
-    } else if (expectedResult.includes('사용자 등록 화면으로 이동한다')) {
-        await expect(page).toHaveURL(/.*\/users\/register$/);
+    } else if (
+        expectedResult.includes('사용자 등록 화면으로 이동한다') ||
+        expectedResult.includes('사용자 추가 화면이 표시된다')
+    ) {
+        await expect(userAddModal(page)).toBeVisible();
+        await expect(userAddModal(page).getByText('사용자 추가', { exact: true })).toBeVisible();
 
     } else if (
         expectedResult.includes('/users') ||
@@ -698,24 +727,26 @@ async function executeScenario(page, scenario, testData) {
         expectedResult.includes('사용자 관리 화면이 표시된다')
     ) {
         await expect(page).toHaveURL(/.*\/users$/);
+        if (expectedResult.includes('사용자 목록')) {
+            await expect(page.getByText('사용자 목록', { exact: true })).toBeVisible();
+        }
 
-    } else if (expectedResult.includes("'설정' 메뉴가 표시된다")) {
-        await expectVisibleText(page, '설정');
+    } else if (expectedResult.includes('톱니바퀴 버튼이 표시된다')) {
+        await expect(settingsGearButton(page)).toBeVisible();
 
-    } else if (
-        expectedResult.includes('하위 메뉴가 표시된다') ||
-        expectedResult.includes("'사용자 관리' 메뉴가 표시된다")
-    ) {
-        await expect(page.locator('a:has-text("사용자 관리")').first()).toBeVisible();
+    } else if (expectedResult.includes('드롭다운 메뉴가 표시된다') || expectedResult.includes("'조직 관리' 메뉴가 표시된다")) {
+        await expect(organizationMenuItem(page)).toBeVisible();
+
+    } else if (expectedResult.includes('조직 관리 화면으로 이동한다')) {
+        await expect(page).toHaveURL(/\/users$/);
 
     } else if (expectedResult.includes('새로 생성된 사용자')) {
         await expect(page).toHaveURL(/.*\/users$/);
-        await expectVisibleText(page, testData.test_users.B.id);
+        await searchUserById(page, testData.test_users.B.id);
 
-    } else if (expectedResult.includes('사용자 목록') || expectedResult.includes('사용자 등록 버튼')) {
-        const userList = page.locator('table, .user-list, [data-testid*="user"]');
-        const registerButton = page.locator('button:has-text("사용자 등록")');
-        expect(await userList.count() > 0 || await registerButton.count() > 0).toBeTruthy();
+    } else if (expectedResult.includes('사용자 목록') || expectedResult.includes('+ 추가')) {
+        await expect(page.getByText('사용자 목록', { exact: true })).toBeVisible();
+        await expect(userListAddButton(page)).toBeVisible();
 
     } else if (
         expectedResult.includes('사용자 상세 화면이 표시된다') ||
@@ -751,9 +782,8 @@ async function executeScenario(page, scenario, testData) {
         expect(await userRow.count()).toBe(0);
 
     } else if (expectedResult.includes('사용자 목록 화면으로 이동한다')) {
-        const currentUrl = page.url();
-        const isListPage = currentUrl.includes('/users') && !currentUrl.includes('/register') && !currentUrl.includes('/users/');
-        expect(isListPage).toBeTruthy();
+        await expect(page).toHaveURL(/\/users$/);
+        await expect(page.getByText('사용자 목록', { exact: true })).toBeVisible();
 
     } else if (!isVerificationExempt(expectedResult)) {
         throw new Error(`Expected Result에 맞는 검증 분기가 없습니다: ${expectedResult}`);

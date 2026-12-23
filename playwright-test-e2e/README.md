@@ -11,8 +11,28 @@
 
 시나리오를 새로 만들거나 화면·셀렉터를 확인할 때는 Cursor Playwright MCP를 씁니다. 설계 배경은 [architecture.md](docs/architecture.md)를 참고하세요.
 
-> **현황 (2025-09~)**: 샘플 앱 UI·정책 변경으로 `users_03_02` 이후 구현 중단.  
-> **마지막 실행 (2025-08-04)**: 9/9 통과, 21.9초 (`users_02_03`·`users_lifecycle` 제외)
+> **현황 (2026-12-23)**: Agent Studio 로그인부터 사용자 등록(`users_03_01`)까지 맞춰 두었습니다.  
+> **마지막 실행 (2026-12-23)**: 10/10 통과, 10.3초 (`users_lifecycle` 제외)
+
+## 대상 화면
+
+Agent Studio는 AI 에이전트 운영 화면이고, 이 패키지는 그중 로그인과 설정 쪽 조직·사용자 관리를 검증합니다.
+
+| 화면 | 기능 |
+|------|------|
+| 로그인 | `{BASE_URL}/login`에서 아이디·비밀번호로 접속 |
+| 대시보드 | 로그인 후 진입. 우측 최상단 톱니바퀴로 설정 메뉴를 연다 |
+| 설정 메뉴 | `사이트 관리`, `조직 관리`, `권한 관리` |
+| 조직 관리 | 조직 구조와 소속 사용자 목록을 관리. 사용자 검색, 역할 필터, 목록 `+ 추가` |
+| 사용자 추가 | 이름, 아이디 중복확인, 비밀번호, 소속 조직, 역할을 입력하고 `저장` |
+
+| 단계 | 현재 UI |
+|------|---------|
+| 로그인 | `{BASE_URL}/login` |
+| 사용자 관리 이동 | 우측 최상단 톱니바퀴 → `조직 관리` |
+| 사용자 등록 | 사용자 목록의 `+ 추가` → `사용자 추가` 모달 → 중복확인·소속 조직·역할 선택 후 `저장` |
+
+조직 관리 화면에는 `추가` 버튼이 두 개 있습니다. 사용자 등록은 **사용자 목록** 쪽만 사용합니다. 실제 URL·계정은 `.env`에만 둡니다. CSV 작성 규칙은 [scenario-writing-guide.md](../test-data/scenario-writing-guide.md)를 참고하세요.
 
 
 ## Quick Start
@@ -30,7 +50,9 @@ npx playwright test tests/agent-studio-users-test.spec.js
 playwright-test-e2e/
 ├── tests/
 │   ├── agent-studio-users-test.spec.js   # CSV 로드 · executeScenario() 패턴 매칭 · 시나리오 실행
-│   └── helpers/normalize-test-results.js # test-results 폴더명 정규화
+│   └── helpers/
+│       ├── load-scenarios.js             # 루트 CSV 로드 (따옴표·쉼표 파싱)
+│       └── normalize-test-results.js     # test-results 폴더명 정규화
 ├── test-data/
 │   ├── test-data.json                    # 검증 메시지 · 유효성 실패 입력값
 │   └── load-test-data.js                 # .env + JSON 병합 로더
@@ -41,6 +63,7 @@ playwright-test-e2e/
 │   ├── architecture.md                   # 설계 · 데이터 흐름 · MCP+Test 하이브리드 · 아티팩트
 │   ├── mcp-workflow.md                   # Cursor MCP 설정 · 시나리오 탐색·작성 흐름
 │   └── CONTRIBUTING.md                   # 시나리오 추가 · 주요 함수 · UI 변경 점검
+├── global-setup.js                       # 실행 전 TEST_USER_B_ID 생성
 ├── playwright.config.js                  # Playwright 실행 설정
 ├── package.json
 └── .env.example                          # 환경 변수 템플릿
@@ -77,7 +100,7 @@ cp .env.example .env
 | `BASE_URL`                                                                   | 테스트 대상 URL                                                 |
 | `TEST_USER_A_ID` / `TEST_USER_A_PASSWORD`                                    | 로그인용 계정                                                    |
 | `TEST_USER_B_PASSWORD` / `TEST_USER_B_NAME` / `TEST_USER_B_INITIAL_PASSWORD` | 사용자 등록 테스트용                                                |
-| `TEST_USER_B_ID`                                                             | 비워 두면 `beforeAll`에서 `scripts/generate_unique_id.py`가 자동 갱신 |
+| `TEST_USER_B_ID`                                                             | 실행 시작 시 `globalSetup`이 `scripts/generate_unique_id.py`로 자동 갱신 |
 
 
 > 민감 정보(URL·계정)는 `.env`, UI 메시지·입력값은 `test-data/test-data.json`에서 관리합니다.
@@ -93,9 +116,12 @@ cp .env.example .env
 ```bash
 npx playwright test tests/agent-studio-users-test.spec.js
 npx playwright test --grep "users_02_01"
+npx playwright test --grep-invert "users_lifecycle"
 npx playwright test --headed --reporter=list
 npx playwright show-report
 ```
+
+`users_03_02` 이후와 `users_lifecycle`는 현행 사용자 목록·상세 UI에 맞춰 재개하지 않았습니다. 등록까지 확인하려면 `--grep-invert "users_lifecycle"`를 사용합니다.
 
 실패 시 `test-results/users-XX-YY-chromium/`에서 `video.webm`, `failed.png`, `error-context.md`를 확인합니다. 아티팩트 설정 상세는 [architecture.md#테스트-아티팩트](docs/architecture.md#테스트-아티팩트).
 
@@ -103,4 +129,4 @@ npx playwright show-report
 
 ---
 
-**마지막 업데이트**: 2026년 6월 26일
+**마지막 업데이트**: 2026년 12월 23일

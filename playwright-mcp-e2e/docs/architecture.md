@@ -40,8 +40,10 @@
 | 시나리오 | 지원 범위 |
 |----------|-----------|
 | `users_01_01` | 전체 Step |
-| `users_01_02` | Step 1~4 (설정·사용자 관리 네비게이션). Step 5~6(URL·목록 확인) 미지원 |
-| 그 외 | 미지원 — `llm` 모드 안내 오류 |
+| `users_01_02` | 전체 Step. 톱니바퀴 → `조직 관리` → 사용자 목록 |
+| `users_02_01` ~ `users_02_07` | 전체 Step. 사용자 목록 `+ 추가` 모달의 유효성 검사 |
+| `users_03_01` | 전체 Step. 중복확인·소속 조직·역할 선택 후 저장 |
+| `users_03_02` 이후 | 미지원 — `llm` 모드 안내 오류 |
 
 미지원 Step은 오류와 함께 `--mode llm` 사용을 권장합니다.
 
@@ -66,7 +68,7 @@
 |------|------|
 | `--caps=testing` | `browser_verify_text_visible` 등 검증 도구 활성화 |
 | `--headless` | 기본 headless (CLI `--headed`로 해제) |
-| `--allowed-origins` | `.env`의 `BASE_URL` origin으로 제한 (`config.js`) |
+| `--allowed-origins` | `BASE_URL`과 여기서 파생한 설정·API origin을 세미콜론으로 허용 (`config.js`) |
 
 ## 데이터 흐름
 

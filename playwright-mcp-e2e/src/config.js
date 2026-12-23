@@ -64,7 +64,22 @@ export function getAllowedOrigins() {
   const base = process.env.BASE_URL;
   if (!base) return undefined;
   try {
-    return new URL(base).origin;
+    const url = new URL(base);
+    const origins = new Set([url.origin]);
+    const host = url.hostname;
+    const replacements = [
+      ['-studio.', '-studio-api.'],
+      ['-studio.', '-settings.'],
+      ['-studio.', '-settings-api.'],
+    ];
+
+    for (const [from, to] of replacements) {
+      if (host.includes(from)) {
+        origins.add(`${url.protocol}//${host.replace(from, to)}`);
+      }
+    }
+
+    return [...origins].join(';');
   } catch {
     return undefined;
   }

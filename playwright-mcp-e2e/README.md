@@ -11,8 +11,8 @@
 
 [playwright-test-e2e](../playwright-test-e2e/)가 Cursor MCP로 UI를 탐색하는 반면, 이 패키지는 **터미널에서 MCP 러너가 실행**합니다. 설계 상세는 [docs/architecture.md](docs/architecture.md)를 참고하세요.
 
-> **현황 (2025-09~)**: 샘플 앱 UI·정책 변경으로 `rules` 패턴 확장 중단.  
-> **PoC 범위**: `rules` — `users_01_01` 전체, `users_01_02` 일부(step 5~6 미지원). 그 외는 `llm` 모드 시도.
+> **현황 (2026-12-23)**: 공유 CSV와 같이 Agent Studio 로그인 → 톱니바퀴 → `조직 관리` → 사용자 목록 `+ 추가` 흐름으로 `rules` 러너를 맞춰 두었습니다.  
+> **마지막 실행 (2026-12-23)**: `users_01_01` ~ `users_03_01` 통과. `users_03_02` 이후와 상세·비활성화·삭제는 아직 `rules` 미지원입니다.
 
 ## Quick Start
 
@@ -37,8 +37,9 @@ npm run run -- --scenario users_01_01
 
 ```bash
 npm run run -- --scenario users_01_01              # rules (기본)
-npm run run -- --scenario users_01_01 --headed   # 브라우저 표시
-npm run run:llm -- --scenario users_02_01        # llm (OPENAI_API_KEY 필요)
+npm run run -- --scenario users_01_02 --headed   # 조직 관리 이동
+npm run run -- --scenario users_03_01            # 사용자 등록
+npm run run:llm -- --scenario users_03_02        # 미지원 Step은 llm
 npm run run -- --help
 ```
 
@@ -115,6 +116,7 @@ cp .env.example .env
 npm run list
 npm run run -- --scenario users_01_01
 npm run run -- --scenario users_01_02 --headed
+npm run run -- --scenario users_03_01
 ```
 
 실패 시 `results/<scenario-id>/`에서 확인합니다.
@@ -128,4 +130,4 @@ HTML 리포트·영상은 이 패키지에 없습니다. 상세: [docs/architect
 
 ---
 
-**마지막 업데이트**: 2026년 6월 26일
+**마지막 업데이트**: 2026년 12월 23일
