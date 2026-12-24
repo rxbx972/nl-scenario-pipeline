@@ -6,13 +6,27 @@ function mentionedValidationMessages(expectedResult, testData) {
   );
 }
 
+function textboxValue(snapshot, placeholder) {
+  const line = snapshot.split('\n').find(
+    (item) => item.includes('textbox') && (!placeholder || item.includes(placeholder))
+  );
+  if (!line || !line.includes(':')) return '';
+  return line.split(':').pop().trim();
+}
+
 async function verifyFilledField(browser, expectedResult) {
-  const match = expectedResult.match(/(이름|아이디|비밀번호 확인|비밀번호) 필드에 (.+?)[가이] 입력된다/);
+  const match = expectedResult.match(/(이름|아이디|비밀번호 확인|비밀번호) 필드에 (.+?)[가이] (입력된다|남는다)/);
   if (!match) return false;
 
   const [, field, value] = match;
   const snapshot = await browser.refreshSnapshot();
-  if (!snapshotIncludes(snapshot, value)) {
+  const placeholder = field === '이름'
+    ? '사용자 이름을 입력하세요.'
+    : field === '아이디'
+      ? '아이디를 입력하세요.'
+      : '비밀번호를 입력하세요.';
+  const actual = textboxValue(snapshot, placeholder);
+  if (actual !== value) {
     throw new Error(`${field} 필드 입력값 검증 실패`);
   }
   return true;
@@ -212,12 +226,12 @@ export async function runStepWithRules(browser, step, expectedResult, testData) 
     await browser.fillUserAddField('사용자 이름을 입력하세요.', value);
   } else if (step.includes('아이디') && step.includes('필드') && step.includes('입력')) {
     let value = testData.test_users.B.id;
-    if (step.includes('(3자 미만)') || step.includes(testData.invalid_test_data.wrong_ids.wrong_id_1)) {
-      value = testData.invalid_test_data.wrong_ids.wrong_id_1;
-    } else if (step.includes('(대문자 포함)') || step.includes(testData.invalid_test_data.wrong_ids.wrong_id_2)) {
+    if (step.includes('(대문자 포함)')) {
       value = testData.invalid_test_data.wrong_ids.wrong_id_2;
-    } else if (step.includes('(특수문자 포함)') || step.includes(testData.invalid_test_data.wrong_ids.wrong_id_3)) {
+    } else if (step.includes('(특수문자 포함)')) {
       value = testData.invalid_test_data.wrong_ids.wrong_id_3;
+    } else if (step.includes('(3자 미만)')) {
+      value = testData.invalid_test_data.wrong_ids.wrong_id_1;
     }
     await browser.fillUserAddField('아이디를 입력하세요.', value);
   } else if (step.includes('중복확인')) {

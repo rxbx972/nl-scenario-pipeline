@@ -1,7 +1,7 @@
 # 유니크 ID 생성 Race Condition — JSONDecodeError
 
-> **문서 시점**: 2025.07 인시던트 발생·해결  
-> **현재 코드**: `nl-scenario-pipeline/playwright-test-e2e` (동시성 가드 유지 + ID 갱신 대상 `.env`로 리팩터)
+> **문서 시점**: 2025.07 인시던트 발생·해결, 이후 `.env` 리팩터, 2026.12 `globalSetup` 전환  
+> **현재 코드**: `playwright-test-e2e`는 `globalSetup`에서 ID를 1회 생성. `playwright-mcp-e2e`는 실행 시작 시 1회 생성
 
 ---
 
@@ -81,11 +81,11 @@ def update_test_data():
 
 ---
 
-## 3. 해결 방안
+## 3. 해결 방안 (2025.07)
 
-### 3.1 선택한 해결책: 단일 워커 쓰기 + 다중 워커 읽기
+### 3.1 당시 선택한 해결책: 단일 워커 쓰기 + 다중 워커 읽기
 
-Playwright가 주입하는 `process.env.WORKER_INDEX`로 **워커 0만** ID 생성(파일 쓰기)을 수행한다.
+Playwright가 주입하는 `process.env.WORKER_INDEX`로 **워커 0만** ID 생성(파일 쓰기)을 수행했다.
 
 ```javascript
 test.beforeAll(async () => {
@@ -103,13 +103,15 @@ test.beforeAll(async () => {
 | `WORKER_INDEX === '1'~'4'` | ID 생성 건너뜀, `loadTestData()`만 (읽기) |
 | `WORKER_INDEX` 미설정 | 단일 프로세스 실행 → ID 생성 수행 |
 
+> 현재 Playwright Test가 워커에 넣는 값은 `TEST_WORKER_INDEX` / `TEST_PARALLEL_INDEX`이다. `WORKER_INDEX` 가드는 **인시던트 당시 해결책**으로만 기록한다.
+
 ### 3.2 검토한 대안
 
-| 대안 | 장점 | 미채택 이유 |
-|------|------|------------|
-| **WORKER_INDEX 가드** (채택) | 변경 최소, 성능 유지 | — |
+| 대안 | 장점 | 당시 판단 |
+|------|------|-----------|
+| **WORKER_INDEX 가드** (당시 채택) | 변경 최소, 성능 유지 | 이후 `globalSetup`으로 대체 |
 | 파일 잠금 | 이론적으로 완전 | OS·플랫폼별 동작 차이, 디버깅 난이도 |
-| `globalSetup` 1회 실행 | 쓰기 지점 단일화 | spec·설정 구조 변경 범위 큼 |
+| `globalSetup` 1회 실행 | 쓰기 지점 단일화 | 당시에는 spec·설정 구조 변경 범위가 큼. **현재 채택** |
 | 워커별 독립 데이터 파일 | 충돌 없음 | 테스트 간 공유 ID 필요, 후처리 복잡 |
 
 ---
@@ -146,14 +148,26 @@ test-data.json 파일이 업데이트되었습니다.
 
 ## 5. 이후 리팩터링 (현재 코드)
 
-인시던트 해결 이후, 데이터 구조를 분리하는 리팩터가 진행되었다.
+인시던트 해결 이후 데이터 구조와 생성 시점이 바뀌었다.
 
 | 구분 | 인시던트 당시 | 현재 (`playwright-test-e2e`) |
 |------|--------------|------------------------------|
 | ID 갱신 대상 | `test-data.json` → `test_users.B.id` | `.env` → `TEST_USER_B_ID` |
 | Python 함수 | `update_test_data()` | `update_test_user_b_id()` |
 | JSON 파싱 | `generate_unique_id.py` 내부 | 없음 (`.env` 텍스트 갱신) |
-| **동시성 가드** | `WORKER_INDEX === '0'` | **동일하게 유지** |
+| 생성 시점 | 워커 0의 `beforeAll` | **`globalSetup` 1회** |
+| ID 형식 | 실행마다 유니크 | `testuser` + `YYYYMMDD` + `HHMMSS`, 최대 20자 |
+
+```javascript
+// playwright.config.js
+globalSetup: require.resolve('./global-setup.js'),
+```
+
+```javascript
+// global-setup.js (요약)
+execSync(`python3 "${scriptPath}"`);
+process.env.TEST_USER_B_ID = readEnvValue(envText, 'TEST_USER_B_ID');
+```
 
 ```python
 # 현재 generate_unique_id.py (요약)
@@ -163,7 +177,11 @@ def update_test_user_b_id():
     return unique_id
 ```
 
-**왜 가드를 유지하는가**: 쓰기 대상이 JSON에서 `.env`로 바뀌었어도, `.env`에 대한 동시 쓰기 역시 Race Condition을 유발할 수 있다. 단일 워커 쓰기 패턴은 리팩터 후에도 유효한 방어 수단이다.
+`beforeAll`은 `loadTestData()`와 `loadScenarios()`만 수행한다. `dotenv`는 이미 있는 환경 변수를 덮어쓰지 않으므로, `loadTestData()`는 `.env` 파일에서 `TEST_USER_B_ID`를 다시 읽는다.
+
+`playwright-mcp-e2e`는 워커 병렬이 없고, `src/index.js` / `config.js`의 `generateUniqueId()`가 시나리오 실행 전에 `.env`를 한 번 갱신한다.
+
+**왜 쓰기 지점을 하나로 모으는가**: 쓰기 대상이 JSON에서 `.env`로 바뀌었어도, `.env`에 대한 동시 쓰기는 Race Condition을 유발할 수 있다. `globalSetup`은 워커가 뜨기 전에 한 번만 쓰므로, 워커 인덱스 가드보다 단순하다.
 
 ---
 
@@ -177,25 +195,21 @@ def update_test_user_b_id():
 | JSONDecodeError | 재발 0건 |
 | 병렬 성능 | ID 생성 1회만 추가, 체감 지연 없음 |
 
-### 프로젝트 전체 회귀 (2025-08-04, README 기록)
+### 프로젝트 회귀
 
 | 지표 | 결과 |
 |------|------|
-| 통과율 | **9/9** |
-| 실행 시간 | **21.9초** |
-| 제외 | `users_02_03`, `users_lifecycle` (당시 미실행) |
-| 아티팩트 | HTML 리포트, 전 테스트 영상, 실패 시 스크린샷 |
-
-> 인시던트 해결 당시 "5개 테스트 통과"는 **당시 실행 범위** 기준 수치. 포트폴리오·README에는 확장된 9/9 기준을 사용.
+| 2025-08-04 | **9/9** 통과, 21.9초. 당시 `users_02_03`, `users_lifecycle` 미실행 |
+| 2026-12-23 | **10/10** 통과, 10.3초 (`users_lifecycle` 제외). `users_01_01` ~ `users_03_01` |
 
 ---
 
 ## 7. 결론
 
 1. **원인**: `beforeAll` × N워커 × 공유 파일 read-modify-write = 전형적인 Race Condition
-2. **해결**: `WORKER_INDEX === '0'`으로 쓰기를 단일 워커에 한정, 나머지는 read-only
-3. **지속**: 데이터 리팩터(JSON → `.env`) 후에도 동시성 가드 유지
-4. **교훈**: 병렬 E2E에서 setup 훅의 **공유 mutable state**는 Flaky의 고빈도 원인. 쓰기 지점을 하나로 모으는 것이 file lock보다 단순하고 실용적
+2. **당시 해결**: 워커 0만 쓰기, 나머지는 read-only
+3. **현재**: ID 갱신 대상은 `.env`의 `TEST_USER_B_ID`, 생성은 `globalSetup` 1회
+4. **교훈**: 병렬 E2E에서 setup 훅의 **공유 mutable state**는 Flaky의 고빈도 원인. 쓰기 지점을 프로세스 시작 전 한곳으로 모으는 것이 file lock보다 단순하고 실용적
 
 ---
 
@@ -203,6 +217,9 @@ def update_test_user_b_id():
 
 | 파일 | 역할 |
 |------|------|
-| `playwright-test-e2e/tests/agent-studio-users-test.spec.js` | `beforeAll` + `WORKER_INDEX` 가드 |
+| `playwright-test-e2e/playwright.config.js` | `globalSetup`, `fullyParallel: true`, CI 시 `workers: 1` |
+| `playwright-test-e2e/global-setup.js` | 실행 전 `TEST_USER_B_ID` 생성 |
 | `playwright-test-e2e/scripts/generate_unique_id.py` | `.env`의 `TEST_USER_B_ID` 갱신 |
-| `playwright-test-e2e/playwright.config.js` | `fullyParallel: true`, CI 시 `workers: 1` |
+| `playwright-test-e2e/test-data/load-test-data.js` | `.env`에서 `TEST_USER_B_ID` 재로드 |
+| `playwright-test-e2e/tests/agent-studio-users-test.spec.js` | `beforeAll`에서 데이터·시나리오 로드 |
+| `playwright-mcp-e2e/src/config.js` | 실행 시작 시 ID 갱신 |

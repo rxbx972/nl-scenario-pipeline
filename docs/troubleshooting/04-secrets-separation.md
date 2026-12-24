@@ -1,7 +1,7 @@
 # 민감 정보 분리 — 공개 저장소 안전화
 
-> **문서 시점**: 2025.08 PoC 정리 · Git 공개·모노레포화 기간  
-> **현재 코드**: `nl-scenario-pipeline/playwright-test-e2e` — `.env` + `test-data.json` + CSV 3계층 (커밋 `9c0ecda`)
+> **문서 시점**: 2025.08 PoC 정리 · Git 공개·모노레포화 기간. 2026.12 두 패키지 공통 구조 반영  
+> **현재 코드**: `playwright-test-e2e`와 `playwright-mcp-e2e` 모두 `.env` + `test-data.json` + 루트 CSV 3계층
 
 ---
 
@@ -63,9 +63,9 @@ test-data.json (초기)
 
 | 저장소 | 내용 | Git |
 |--------|------|-----|
-| `.env` | `BASE_URL`, `TEST_USER_*` (계정·비밀번호) | **제외** (`.gitignore`) |
-| `test-data.json` | `validation_messages`, `invalid_test_data` | **포함** (비민감만) |
-| `users-test-scenarios.csv` | Step · Expected Result (플레이스홀더 참조) | **포함** |
+| 각 패키지 `.env` | `BASE_URL`, `TEST_USER_*` (계정·비밀번호) | **제외** (`.gitignore`) |
+| 각 패키지 `test-data.json` | `validation_messages`, `invalid_test_data` | **포함** (비민감만) |
+| 루트 `test-data/users-test-scenarios.csv` | Step · Expected Result (플레이스홀더 참조) | **포함** |
 
 **로드 흐름 (After)**
 
@@ -77,12 +77,13 @@ test-data.json ────┘
 CSV ──► replacePlaceholders({domain}, {test_users.*}, {validation_messages.*})
 ```
 
-`loadTestData()`는 `.env` 필수 변수를 검증한 뒤 JSON과 병합한다.
+`loadTestData()`는 `.env` 필수 변수를 검증한 뒤 JSON과 병합한다. `TEST_USER_B_ID`는 실행 시작 시 파일에서 다시 읽는다.
 
 ```javascript
 const REQUIRED_ENV_VARS = [
   'BASE_URL', 'TEST_USER_A_ID', 'TEST_USER_A_PASSWORD',
-  'TEST_USER_B_PASSWORD', 'TEST_USER_B_NAME', 'TEST_USER_B_INITIAL_PASSWORD',
+  'TEST_USER_B_ID', 'TEST_USER_B_PASSWORD', 'TEST_USER_B_NAME',
+  'TEST_USER_B_INITIAL_PASSWORD',
 ];
 // TEST_USER_B_ID는 generate_unique_id.py가 .env에 자동 갱신
 ```
@@ -94,8 +95,13 @@ const REQUIRED_ENV_VARS = [
 | `generate_unique_id.py` | `test-data.json` → `test_users.B.id` | `.env` → `TEST_USER_B_ID` |
 | `test-data.example.json` | 별도 템플릿 유지 | **삭제** — JSON은 검증 데이터만 |
 | `.env.example` | URL·계정 placeholder | 팀 온보딩 단일 진입점 |
+| README·시나리오 가이드 | 실제 호스트가 섞일 수 있음 | `{BASE_URL}`·플레이스홀더만. 실제 URL·계정은 `.env` |
 
-### 3.3 검토했으나 채택하지 않은 대안
+### 3.3 로그
+
+CSV Step에 비밀번호 플레이스홀더가 치환되면 실행 로그에 값이 남을 수 있다. `playwright-mcp-e2e/src/index.js`는 A/B/초기 비밀번호를 로그와 결과 JSON에서 `********`로 가린다. 디버깅 중에도 실제 비밀번호·계정·호스트를 문서나 커밋에 옮기지 않는다.
+
+### 3.4 검토했으나 채택하지 않은 대안
 
 | 대안 | 미채택 이유 |
 |------|------------|
@@ -149,6 +155,7 @@ TEST_USER_B_ID=          # generate_unique_id.py 자동 갱신
 | 온보딩 | `cp .env.example .env` 한 단계로 계정 설정 |
 | Race Condition | ID 갱신 대상이 `.env`로 이동 ([02-race-condition-jsondecode.md](./02-race-condition-jsondecode.md) §5) |
 | UI 문구 변경 | `test-data.json`만 수정 — 계정 파일 분리 |
+| MCP 로그 | 비밀번호는 `********`로 기록 |
 
 ---
 
@@ -157,7 +164,7 @@ TEST_USER_B_ID=          # generate_unique_id.py 자동 갱신
 1. **원인**: 민감·비민감 데이터가 한 JSON에 혼재 + `.env` override 이중 구조.
 2. **해결**: `.env`(민감) / `test-data.json`(검증 데이터) / CSV(시나리오) 3계층 분리.
 3. **부가 효과**: 유니크 ID 갱신이 `.env`로 이동해 병렬 쓰기 대상 단순화.
-4. **교훈**: 테스트 자동화 PoC도 **공개 전제 데이터 설계**를 초기에 분리해야 이후 모노레포·포트폴리오 공개 비용이 들지 않는다.
+4. **교훈**: 테스트 자동화 PoC도 **공개 전제 데이터 설계**를 초기에 분리해야 이후 모노레포·포트폴리오 공개 비용이 들지 않는다. 실행 로그도 같은 기준으로 가린다.
 
 ---
 
@@ -166,18 +173,23 @@ TEST_USER_B_ID=          # generate_unique_id.py 자동 갱신
 | 파일 | 역할 |
 |------|------|
 | `playwright-test-e2e/.env.example` | 환경 변수 템플릿 |
+| `playwright-mcp-e2e/.env.example` | MCP 러너 환경 변수 템플릿 |
 | `playwright-test-e2e/test-data/load-test-data.js` | `.env` + JSON 병합 |
+| `playwright-mcp-e2e/test-data/load-test-data.js` | 동일 병합, `TEST_USER_B_ID` 재로드 |
 | `playwright-test-e2e/test-data/test-data.json` | 검증 메시지·실패 입력값 |
+| `playwright-mcp-e2e/test-data/test-data.json` | 동일 검증 데이터 |
 | `playwright-test-e2e/scripts/generate_unique_id.py` | `.env`의 `TEST_USER_B_ID` 갱신 |
+| `playwright-mcp-e2e/src/index.js` | 로그·결과에서 비밀번호 마스킹 |
 | `.gitignore` | `.env` 제외 |
 
 ---
 
 ## 8. 체크리스트 — 테스트 데이터 분리
 
-- [ ] URL·계정·비밀번호는 **`.env`만** — JSON·CSV에 실값 금지
+- [ ] URL·계정·비밀번호는 **`.env`만** — JSON·CSV·README에 실값 금지
 - [ ] UI 문구·실패 입력 샘플은 **`test-data.json`**
 - [ ] 시나리오는 **플레이스홀더**(`{test_users.A.id}`)로 참조
 - [ ] `.env.example`에 필수 변수·설명 기재, 실제 값 없음
 - [ ] `.gitignore`에 `.env` 포함 여부 확인
+- [ ] 실행 로그·결과 JSON에 비밀번호가 그대로 남지 않는지 확인
 - [ ] 공개 커밋 전 `git diff`로 계정·URL 유출 스캔

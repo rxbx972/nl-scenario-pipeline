@@ -39,7 +39,7 @@ async function expectVisibleText(page, text) {
 }
 
 async function verifyFilledField(page, expectedResult) {
-    const match = expectedResult.match(/(이름|아이디|비밀번호 확인|비밀번호) 필드에 (.+?)[가이] 입력된다/);
+    const match = expectedResult.match(/(이름|아이디|비밀번호 확인|비밀번호) 필드에 (.+?)[가이] (입력된다|남는다)/);
     if (!match) {
         return false;
     }
@@ -287,12 +287,12 @@ async function executeScenario(page, scenario, testData) {
         const idInput = userAddModal(page).locator('input[name="userId"]');
         
         // 치환된 step 값에서 실제 아이디 값 확인
-        if (step.includes('(3자 미만)') || step.includes(testData.invalid_test_data.wrong_ids.wrong_id_1)) {
-            await idInput.fill(testData.invalid_test_data.wrong_ids.wrong_id_1);
-        } else if (step.includes('(대문자 포함)') || step.includes(testData.invalid_test_data.wrong_ids.wrong_id_2)) {
+        if (step.includes('(대문자 포함)')) {
             await idInput.fill(testData.invalid_test_data.wrong_ids.wrong_id_2);
-        } else if (step.includes('(특수문자 포함)') || step.includes(testData.invalid_test_data.wrong_ids.wrong_id_3)) {
+        } else if (step.includes('(특수문자 포함)')) {
             await idInput.fill(testData.invalid_test_data.wrong_ids.wrong_id_3);
+        } else if (step.includes('(3자 미만)')) {
+            await idInput.fill(testData.invalid_test_data.wrong_ids.wrong_id_1);
         } else if (testData.test_users.B.id && step.includes(testData.test_users.B.id)) {
             await idInput.fill(testData.test_users.B.id);
         } else {

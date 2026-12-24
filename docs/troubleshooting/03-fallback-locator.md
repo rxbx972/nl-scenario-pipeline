@@ -1,7 +1,7 @@
 # UI 셀렉터 불안정 — 다중 fallback locator
 
-> **문서 시점**: 2025.07 ~ 2025.08 `users_lifecycle` 시나리오 구현 기간  
-> **현재 코드**: `nl-scenario-pipeline/playwright-test-e2e` (`agent-studio-users-test.spec.js` 사용자 클릭·상태 변경 분기)
+> **문서 시점**: 2025.07 ~ 2025.08 `users_lifecycle` 시나리오 구현 기간. 2026.12 현행 조직 관리 UI 반영  
+> **현재 코드**: 등록 흐름은 사용자 목록 `+ 추가` 모달. lifecycle fallback은 spec에 남아 있으나 **현행 UI에 맞춰 재개하지 않음**
 
 ---
 
@@ -51,7 +51,7 @@ Step: 사용자 목록에서 'auto테스트' 클릭
 
 ---
 
-## 3. 해결 방안
+## 3. 해결 방안 (2025 lifecycle)
 
 ### 3.1 선택한 해결책: 우선순위 fallback locator 체인
 
@@ -117,54 +117,83 @@ Playwright 기본 아티팩트(영상, `failed.png`)와 함께, Step별 커스�
 
 ---
 
-## 4. 해결 전후
+## 4. 현행 UI에서 셀렉터가 흔들린 지점 (2026.12)
 
-### 해결 전
+등록까지 다시 맞출 때, 단일 텍스트 매칭이 다시 실패했다. 대상은 lifecycle 테이블이 아니라 **조직 관리 화면과 사용자 추가 모달**이다.
+
+| 지점 | 잘못된 단일 매칭 | 현재 기준 |
+|------|------------------|-----------|
+| 설정 메뉴 | 톱니바퀴·메뉴 텍스트만 검색 | `navigation "글로벌 네비게이션"` 안의 마지막 버튼, `menuitem` `조직 관리` |
+| `추가` 버튼 | 화면의 첫 `추가` | **사용자 목록** 문단 다음의 `추가`. 조직 구조 쪽 `추가`는 사용하지 않음 |
+| 사용자 추가 | 예전 `사용자 등록` 페이지·`등록하기` | 모달 제목 `사용자 추가`, 필드 `name` / `userId` / `password` / `passwordConfirm` |
+| 저장 완료 | URL만 `/users` | 모달이 닫히고, 검색 유형을 `아이디`로 바꾼 뒤 새 아이디가 목록에 보이는지 확인 |
+| MCP 메뉴 클릭 | 현재 줄 + 다음 줄에서 이름 검색 | **같은 줄**의 이름만 매칭. `사이트 관리` 다음 줄이 `조직 관리`라서 다음 줄까지 보면 다른 메뉴를 누름 |
+
+사용자 목록은 테이블이 아니라 카드다. `users_03_02` 이후와 `users_lifecycle`는 예전 상세·상태·삭제 UI를 가정하므로, 2026-12-23 기준으로 재개하지 않았다. spec의 fallback 체인은 그 이전 구현으로 남아 있다.
+
+MCP 러너는 Playwright locator 대신 스냅샷 `ref`를 쓴다. `browser_click` / `browser_type`은 `target`을 요구하고, ref 형식은 `e15` 또는 `f1e515`일 수 있다.
+
+---
+
+## 5. 해결 전후
+
+### 해결 전 (2025 lifecycle)
 
 - 단일 locator → 사용자 클릭·상태 변경 단계 **간헐적 실패**
 - 실패 원인 파악에 MCP 수동 탐색 반복 소요
 
-### 해결 후
+### 해결 후 (2025 lifecycle)
 
 - 4단계(클릭)·4단계(변경 버튼)·3단계(select) fallback으로 **DOM 변형에 대한 복원력 확보**
 - 콘솔 로그 `방법 N 성공/실패`로 실패 지점 즉시 특정
 - `users_lifecycle` 시나리오 **구현·실행 가능** (당시 범위 내)
 
+### 해결 후 (2026 등록 흐름)
+
+- 사용자 등록은 사용자 목록 `+ 추가` → 모달 → 중복확인 → 소속 조직·역할 → `저장`
+- Playwright Test 10/10 (`users_lifecycle` 제외), MCP `rules` `users_01_01` ~ `users_03_01` 통과
+
 ---
 
-## 5. 검증 결과
+## 6. 검증 결과
 
 | 지표 | 결과 |
 |------|------|
-| 사용자 클릭 | fallback 체인으로 목록→상세 전환 성공 |
-| 상태 변경 UI | select/combobox 혼재 환경에서 3단계 fallback 동작 |
+| 사용자 클릭 (2025) | fallback 체인으로 목록→상세 전환 성공 |
+| 상태 변경 UI (2025) | select/combobox 혼재 환경에서 3단계 fallback 동작 |
 | 디버깅 | 실패 시 `debug-*.png` + Playwright 영상으로 원인 추적 |
-| 범위 | `users_lifecycle` — 2025-08-04 회귀에서는 **미포함**(별도 검증) |
+| 2025-08-04 회귀 | `users_lifecycle` **미포함**(별도 검증) |
+| 2026-12-23 | 등록 흐름은 현행 모달 기준으로 통과. lifecycle은 현행 목록/상세 UI 미반영 |
 
 ---
 
-## 6. 결론
+## 7. 결론
 
 1. **원인**: `data-testid` 없는 Stage UI에서 단일 locator로는 DOM 변형을 커버할 수 없음.
-2. **해결**: 우선순위 fallback 체인 + 시도별 로그 + 실패 스크린샷.
-3. **교훈**: QA 자동화에서 셀렉터는 "정답 하나"보다 **실패 시 다음 전략**을 설계하는 것이 실무적. 장기적으로는 `getByRole`·`data-testid` 협의가 근본 해결책.
+2. **2025 해결**: 우선순위 fallback 체인 + 시도별 로그 + 실패 스크린샷.
+3. **2026 교훈**: 같은 화면에 `추가`가 두 개이거나, 메뉴 이름이 인접 줄에 있으면 **범위와 같은 줄 매칭**이 먼저다. fallback을 늘리기 전에 클릭 대상의 부모 영역을 고정한다.
+4. **장기**: `getByRole`·`data-testid` 협의가 근본 해결책. lifecycle은 현행 UI를 다시 확인한 뒤 재개한다.
 
 ---
 
-## 7. 관련 코드 위치
+## 8. 관련 코드 위치
 
 | 파일 | 역할 |
 |------|------|
-| `playwright-test-e2e/tests/agent-studio-users-test.spec.js` | 사용자 클릭 327~387행, [변경] 버튼 441~509행, 상태 select 511~580행 |
-| `test-data/users-test-scenarios.csv` | `users_lifecycle` Step 정의 |
+| `playwright-test-e2e/tests/agent-studio-users-test.spec.js` | 사용자 목록 `+ 추가`, 모달 입력. lifecycle fallback은 같은 파일에 유지 |
+| `playwright-mcp-e2e/src/mcp/browser.js` | 톱니바퀴, `조직 관리`, 사용자 목록 `추가`, 모달 입력 |
+| `playwright-mcp-e2e/src/mcp/snapshot.js` | 같은 줄 `ref` 매칭, `사용자 목록` 이후 `ref` 검색 |
+| `test-data/users-test-scenarios.csv` | 등록·유효성 Step. `users_03_02` 이후는 이전 상세 UI 문구 |
 
 ---
 
-## 8. 체크리스트 — fallback locator 도입 시
+## 9. 체크리스트 — fallback locator 도입 시
 
 - [ ] 실패하는 Step의 DOM을 MCP `browser_snapshot`으로 먼저 확인
+- [ ] 같은 이름의 버튼이 여러 개면 **부모 영역**(예: `사용자 목록`)을 먼저 고정
 - [ ] 클릭 가능한 요소 계층(텍스트 / 셀 / 링크 / 행)을 각각 locator 후보로 등록
 - [ ] try/catch 또는 `clickSuccess` 플래그로 **순차 시도** (병렬 시도 지양)
 - [ ] 각 시도에 `console.log('방법 N 성공/실패')` 추가
 - [ ] 전체 실패 시 스크린샷·영상 경로 문서화
+- [ ] MCP는 이름 매칭을 같은 줄에서 하고, `target`으로 클릭·입력
 - [ ] 장기: 개발팀에 `data-testid` 또는 role 기반 마크업 협의

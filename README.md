@@ -65,7 +65,7 @@ Agent Studio의 로그인·설정·조직 관리 화면으로 파이프라인을
 
 ## 주요 이슈와 해결
 
-PoC 구축(2025.06~08) 중 Expected Result 문구 불일치로 검증이 건너뛰어지는 **False Pass**, 5워커 병렬 실행 시 공유 파일 동시 쓰기 **Race Condition** 등을 해결했습니다. UI 셀렉터 불안정·민감 정보 분리·MCP 탐색/회귀 역할 분리 이슈도 함께 정리해 두었습니다.
+PoC 구축(2025.06~08) 중 Expected Result 문구 불일치로 검증이 건너뛰어지는 **False Pass**, 5워커 병렬 실행 시 공유 파일 동시 쓰기 **Race Condition** 등을 해결했습니다. 2026.12에는 `users_02_06`·`users_02_07`이 `qa0A`·`qa0@` 대신 `qa0`를 넣고 통과하던 아이디 부분 문자열 분기도 고쳤습니다. UI 셀렉터 불안정·민감 정보 분리·MCP 탐색/회귀 역할 분리 이슈도 함께 정리해 두었습니다.
 
 상세: [docs/troubleshooting/](docs/troubleshooting/)
 
