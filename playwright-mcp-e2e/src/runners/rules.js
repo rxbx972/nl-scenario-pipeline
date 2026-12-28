@@ -69,6 +69,10 @@ async function verifyExpected(browser, step, expectedResult, testData) {
     if (!messages.length) {
       throw new Error(`Expected Result에서 유효성 검사 메시지를 찾지 못했습니다: ${expectedResult}`);
     }
+    const expectedCount = expectedResult.match(/(\d+)개 노출된다/);
+    if (expectedCount && Number(expectedCount[1]) !== messages.length) {
+      throw new Error(`유효성 검사 메시지 ${expectedCount[1]}개 중 ${messages.length}개만 확인할 수 있습니다: ${expectedResult}`);
+    }
     for (const message of messages) {
       if (!(await browser.verifyTextVisible(message))) {
         throw new Error(`유효성 검사 메시지 검증 실패: ${message}`);

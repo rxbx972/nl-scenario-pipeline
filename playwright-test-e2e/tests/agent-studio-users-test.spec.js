@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { loadTestData } = require('../test-data/load-test-data');
-const { loadScenarios } = require('./helpers/load-scenarios');
+const { loadScenarios, getScenarioSteps } = require('./helpers/load-scenarios');
 
 const ACTION_EXEMPT_PATTERNS = [
     '로그인 성공 여부 확인',
@@ -64,40 +64,17 @@ async function verifyFilledField(page, expectedResult) {
     return true;
 }
 
-// 플레이스홀더 치환 함수
+// 플레이스홀더 치환 함수 — 오타가 있으면 검증이 빠지지 않도록 실패시킨다
 function replacePlaceholders(text, testData) {
     if (!text) return text;
 
-    // 도메인 치환
-    text = text.replace(/{domain}/g, testData.domain);
-
-    // 테스트 사용자 데이터 치환
-    text = text.replace(/{test_users\.A\.id}/g, testData.test_users.A.id);
-    text = text.replace(/{test_users\.A\.password}/g, testData.test_users.A.password);
-    text = text.replace(/{test_users\.B\.id}/g, testData.test_users.B.id);
-    text = text.replace(/{test_users\.B\.password}/g, testData.test_users.B.password);
-    text = text.replace(/{test_users\.B\.name}/g, testData.test_users.B.name);
-    text = text.replace(/{test_users\.B\.initial_password}/g, testData.test_users.B.initial_password);
-
-    // 잘못된 테스트 데이터 치환
-    text = text.replace(/{invalid_test_data\.wrong_names\.wrong_name_1}/g, testData.invalid_test_data.wrong_names.wrong_name_1);
-    text = text.replace(/{invalid_test_data\.wrong_names\.wrong_name_2}/g, testData.invalid_test_data.wrong_names.wrong_name_2);
-    text = text.replace(/{invalid_test_data\.wrong_names\.wrong_name_3}/g, testData.invalid_test_data.wrong_names.wrong_name_3);
-    text = text.replace(/{invalid_test_data\.wrong_ids\.wrong_id_1}/g, testData.invalid_test_data.wrong_ids.wrong_id_1);
-    text = text.replace(/{invalid_test_data\.wrong_ids\.wrong_id_2}/g, testData.invalid_test_data.wrong_ids.wrong_id_2);
-    text = text.replace(/{invalid_test_data\.wrong_ids\.wrong_id_3}/g, testData.invalid_test_data.wrong_ids.wrong_id_3);
-
-    // 검증 메시지 치환
-    text = text.replace(/{validation_messages\.name_min_length}/g, testData.validation_messages.name_min_length);
-    text = text.replace(/{validation_messages\.name_charset}/g, testData.validation_messages.name_charset);
-    text = text.replace(/{validation_messages\.success_registration}/g, testData.validation_messages.success_registration);
-    text = text.replace(/{validation_messages\.name_required}/g, testData.validation_messages.name_required);
-    text = text.replace(/{validation_messages\.id_required}/g, testData.validation_messages.id_required);
-    text = text.replace(/{validation_messages\.id_format}/g, testData.validation_messages.id_format);
-    text = text.replace(/{validation_messages\.password_min_length}/g, testData.validation_messages.password_min_length);
-    text = text.replace(/{validation_messages\.password_confirm_required}/g, testData.validation_messages.password_confirm_required);
-
-    return text;
+    return text.replace(/{([\w.]+)}/g, (placeholder, keyPath) => {
+        const value = keyPath.split('.').reduce((data, key) => data?.[key], testData);
+        if (typeof value !== 'string') {
+            throw new Error(`알 수 없는 플레이스홀더입니다: ${placeholder}`);
+        }
+        return value;
+    });
 }
 
 function getLoginUrl(testData) {
@@ -678,6 +655,10 @@ async function executeScenario(page, scenario, testData) {
         if (messages.length === 0) {
             throw new Error(`Expected Result에서 유효성 검사 메시지를 찾지 못했습니다: ${expectedResult}`);
         }
+        const expectedCount = expectedResult.match(/(\d+)개 노출된다/);
+        if (expectedCount && Number(expectedCount[1]) !== messages.length) {
+            throw new Error(`유효성 검사 메시지 ${expectedCount[1]}개 중 ${messages.length}개만 확인할 수 있습니다: ${expectedResult}`);
+        }
 
         for (const message of messages) {
             await expectVisibleText(page, message);
@@ -801,7 +782,7 @@ test.describe('CSV 자연어 시나리오 테스트', () => {
     });
 
     test('users_01_01: 로그인 테스트', async ({ page }) => {
-        const loginScenarios = scenarios.filter(s => s['Scenario Id'] === 'users_01_01');
+        const loginScenarios = getScenarioSteps(scenarios, 'users_01_01');
 
         for (const scenario of loginScenarios) {
             await executeScenario(page, scenario, testData);
@@ -812,7 +793,7 @@ test.describe('CSV 자연어 시나리오 테스트', () => {
         // 먼저 로그인
         await performLogin(page, testData);
 
-        const navScenarios = scenarios.filter(s => s['Scenario Id'] === 'users_01_02');
+        const navScenarios = getScenarioSteps(scenarios, 'users_01_02');
 
         for (const scenario of navScenarios) {
             await executeScenario(page, scenario, testData);
@@ -825,7 +806,7 @@ test.describe('CSV 자연어 시나리오 테스트', () => {
         await navigateToUserManagement(page);
         await navigateToUserRegistration(page);
 
-        const validationScenarios = scenarios.filter(s => s['Scenario Id'] === 'users_02_01');
+        const validationScenarios = getScenarioSteps(scenarios, 'users_02_01');
 
         for (const scenario of validationScenarios) {
             await executeScenario(page, scenario, testData);
@@ -838,7 +819,7 @@ test.describe('CSV 자연어 시나리오 테스트', () => {
         await navigateToUserManagement(page);
         await navigateToUserRegistration(page);
 
-        const nameValidationScenarios = scenarios.filter(s => s['Scenario Id'] === 'users_02_02');
+        const nameValidationScenarios = getScenarioSteps(scenarios, 'users_02_02');
 
         for (const scenario of nameValidationScenarios) {
             await executeScenario(page, scenario, testData);
@@ -851,7 +832,7 @@ test.describe('CSV 자연어 시나리오 테스트', () => {
         await navigateToUserManagement(page);
         await navigateToUserRegistration(page);
 
-        const nameValidationScenarios = scenarios.filter(s => s['Scenario Id'] === 'users_02_03');
+        const nameValidationScenarios = getScenarioSteps(scenarios, 'users_02_03');
 
         for (const scenario of nameValidationScenarios) {
             await executeScenario(page, scenario, testData);
@@ -864,7 +845,7 @@ test.describe('CSV 자연어 시나리오 테스트', () => {
         await navigateToUserManagement(page);
         await navigateToUserRegistration(page);
 
-        const nameValidationScenarios = scenarios.filter(s => s['Scenario Id'] === 'users_02_04');
+        const nameValidationScenarios = getScenarioSteps(scenarios, 'users_02_04');
 
         for (const scenario of nameValidationScenarios) {
             await executeScenario(page, scenario, testData);
@@ -877,7 +858,7 @@ test.describe('CSV 자연어 시나리오 테스트', () => {
         await navigateToUserManagement(page);
         await navigateToUserRegistration(page);
 
-        const idValidationScenarios = scenarios.filter(s => s['Scenario Id'] === 'users_02_05');
+        const idValidationScenarios = getScenarioSteps(scenarios, 'users_02_05');
 
         for (const scenario of idValidationScenarios) {
             await executeScenario(page, scenario, testData);
@@ -890,7 +871,7 @@ test.describe('CSV 자연어 시나리오 테스트', () => {
         await navigateToUserManagement(page);
         await navigateToUserRegistration(page);
 
-        const idValidationScenarios = scenarios.filter(s => s['Scenario Id'] === 'users_02_06');
+        const idValidationScenarios = getScenarioSteps(scenarios, 'users_02_06');
 
         for (const scenario of idValidationScenarios) {
             await executeScenario(page, scenario, testData);
@@ -903,7 +884,7 @@ test.describe('CSV 자연어 시나리오 테스트', () => {
         await navigateToUserManagement(page);
         await navigateToUserRegistration(page);
 
-        const idValidationScenarios = scenarios.filter(s => s['Scenario Id'] === 'users_02_07');
+        const idValidationScenarios = getScenarioSteps(scenarios, 'users_02_07');
 
         for (const scenario of idValidationScenarios) {
             await executeScenario(page, scenario, testData);
@@ -916,7 +897,7 @@ test.describe('CSV 자연어 시나리오 테스트', () => {
         await navigateToUserManagement(page);
         await navigateToUserRegistration(page);
 
-        const registrationScenarios = scenarios.filter(s => s['Scenario Id'] === 'users_03_01');
+        const registrationScenarios = getScenarioSteps(scenarios, 'users_03_01');
 
         for (const scenario of registrationScenarios) {
             await executeScenario(page, scenario, testData);
@@ -931,14 +912,14 @@ test.describe('CSV 자연어 시나리오 테스트', () => {
 
         // 1. 사용자 등록 (users_03_01)
         console.log('=== 1단계: 사용자 등록 시작 ===');
-        const registrationScenarios = scenarios.filter(s => s['Scenario Id'] === 'users_03_01');
+        const registrationScenarios = getScenarioSteps(scenarios, 'users_03_01');
         for (const scenario of registrationScenarios) {
             await executeScenario(page, scenario, testData);
         }
 
         // 2. 사용자 상세 정보 확인 (users_03_02)
         console.log('=== 2단계: 사용자 상세 정보 확인 시작 ===');
-        const detailScenarios = scenarios.filter(s => s['Scenario Id'] === 'users_03_02');
+        const detailScenarios = getScenarioSteps(scenarios, 'users_03_02');
         console.log('users_03_02 시나리오 개수:', detailScenarios.length);
         for (const scenario of detailScenarios) {
             console.log('=== 실행할 단계 ===');
@@ -951,14 +932,14 @@ test.describe('CSV 자연어 시나리오 테스트', () => {
 
         // 3. 사용자 상태 비활성화 (users_04_01)
         console.log('=== 3단계: 사용자 상태 비활성화 시작 ===');
-        const deactivateScenarios = scenarios.filter(s => s['Scenario Id'] === 'users_04_01');
+        const deactivateScenarios = getScenarioSteps(scenarios, 'users_04_01');
         for (const scenario of deactivateScenarios) {
             await executeScenario(page, scenario, testData);
         }
 
         // 4. 사용자 삭제 (users_05_01)
         console.log('=== 4단계: 사용자 삭제 시작 ===');
-        const deleteScenarios = scenarios.filter(s => s['Scenario Id'] === 'users_05_01');
+        const deleteScenarios = getScenarioSteps(scenarios, 'users_05_01');
         for (const scenario of deleteScenarios) {
             await executeScenario(page, scenario, testData);
         }

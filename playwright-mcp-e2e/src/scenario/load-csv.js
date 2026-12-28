@@ -48,10 +48,28 @@ export function loadScenarios() {
   return scenarios;
 }
 
+/** 시나리오 행을 찾는다. 행이나 검증 단계가 빠졌으면 조용히 통과하지 않도록 실패시킨다. */
 export function filterByScenarioId(scenarios, scenarioId) {
-  return scenarios
-    .filter((s) => s['Scenario Id'] === scenarioId)
+  const steps = scenarios
+    .filter((row) => row['Scenario Id'] === scenarioId)
     .sort((a, b) => Number(a['Step Id']) - Number(b['Step Id']));
+
+  if (steps.length === 0) {
+    throw new Error(`시나리오를 찾을 수 없습니다: ${scenarioId}`);
+  }
+
+  steps.forEach((row, index) => {
+    if (Number(row['Step Id']) !== index + 1) {
+      throw new Error(`${scenarioId}의 Step Id가 1부터 이어지지 않습니다: ${index + 1}번 자리에 ${row['Step Id']}`);
+    }
+  });
+
+  const isValidationScenario = scenarioId.startsWith('users_02_');
+  if (isValidationScenario && !steps.some((row) => row['Expected Result'].includes('유효성 검사 오류'))) {
+    throw new Error(`${scenarioId}에 유효성 검사 메시지를 확인하는 단계가 없습니다`);
+  }
+
+  return steps;
 }
 
 export function listScenarioIds(scenarios) {

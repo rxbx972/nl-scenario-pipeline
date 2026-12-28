@@ -38,10 +38,6 @@ async function main() {
   const testData = loadTestData();
   const steps = filterByScenarioId(allScenarios, args.scenario);
 
-  if (!steps.length) {
-    throw new Error(`시나리오를 찾을 수 없습니다: ${args.scenario}`);
-  }
-
   const resultsDir = path.join(PROJECT_ROOT, 'results', args.scenario);
   fs.mkdirSync(resultsDir, { recursive: true });
 
