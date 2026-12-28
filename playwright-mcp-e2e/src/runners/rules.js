@@ -6,10 +6,10 @@ function mentionedValidationMessages(expectedResult, testData) {
   );
 }
 
-function textboxValue(snapshot, placeholder) {
-  const line = snapshot.split('\n').find(
+function textboxValue(snapshot, placeholder, index = 0) {
+  const line = snapshot.split('\n').filter(
     (item) => item.includes('textbox') && (!placeholder || item.includes(placeholder))
-  );
+  )[index];
   if (!line || !line.includes(':')) return '';
   return line.split(':').pop().trim();
 }
@@ -25,7 +25,9 @@ async function verifyFilledField(browser, expectedResult) {
     : field === '아이디'
       ? '아이디를 입력하세요.'
       : '비밀번호를 입력하세요.';
-  const actual = textboxValue(snapshot, placeholder);
+  // 비밀번호와 비밀번호 확인은 placeholder가 같아 순서로 구분한다
+  const index = field === '비밀번호 확인' ? 1 : 0;
+  const actual = textboxValue(snapshot, placeholder, index);
   if (actual !== value) {
     throw new Error(`${field} 필드 입력값 검증 실패`);
   }
@@ -33,7 +35,9 @@ async function verifyFilledField(browser, expectedResult) {
 }
 
 async function verifyExpected(browser, step, expectedResult, testData) {
-  if (!expectedResult) return;
+  if (!expectedResult) {
+    throw new Error(`Expected Result가 비어 있습니다: ${step}`);
+  }
 
   if (expectedResult.includes('로그인 화면이 표시된다')) {
     const snapshot = await browser.refreshSnapshot();
@@ -171,6 +175,8 @@ async function verifyExpected(browser, step, expectedResult, testData) {
   ) {
     return;
   }
+
+  throw new Error(`Expected Result에 맞는 검증 분기가 없습니다: ${expectedResult}`);
 }
 
 /**
