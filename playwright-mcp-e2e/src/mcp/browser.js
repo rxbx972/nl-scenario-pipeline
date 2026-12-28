@@ -75,12 +75,14 @@ export class McpBrowser {
 
   async verifyTextVisible(text) {
     try {
-      await this.mcp.callTool('browser_verify_text_visible', { text });
-      return true;
+      // MCP는 검증 실패를 예외가 아니라 isError로 돌려준다
+      const { result } = await this.mcp.callTool('browser_verify_text_visible', { text });
+      if (!result.isError) return true;
     } catch {
-      const snapshot = await this.refreshSnapshot();
-      return snapshotIncludes(snapshot, text);
+      // 아래 스냅샷으로 다시 확인
     }
+    const snapshot = await this.refreshSnapshot();
+    return snapshotIncludes(snapshot, text);
   }
 
   async currentUrl() {
