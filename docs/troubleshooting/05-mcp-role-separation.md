@@ -102,7 +102,7 @@ LLM·rules로 Step 해석             executeScenario() 결정론적 분기
 | 대안 | 미채택 이유 |
 |------|------------|
 | MCP `llm` 모드만으로 회귀 | 비결정성·API 비용·CI 부적합 |
-| MCP `rules`만으로 전 시나리오 | 패턴 추가마다 `rules.js` 유지보수 — 결국 `executeScenario()`와 동형. `users_03_02` 이후는 아직 미지원 |
+| MCP `rules`만으로 전 시나리오 | 패턴 추가마다 `rules.js` 유지보수 — 결국 `executeScenario()`와 동형. `users_03_02` 이후는 실행 차단 |
 | Playwright Test 없이 MCP만 | 리포트·병렬·영상·워커 제어 미비 |
 
 ### 3.4 보안: MCP allowed-origins
@@ -126,7 +126,7 @@ Cursor용 [`.cursor/mcp.json`](../../.cursor/mcp.json)은 탐색 세션 설정�
 | 로그인 필드 | 비밀번호도 스냅샷상 textbox. 아이디 다음 비밀번호 순으로 입력 |
 | 설정 메뉴 | 글로벌 네비게이션의 마지막 버튼 → `조직 관리` |
 | 사용자 추가 | `사용자 목록` 이후의 `추가` → 모달 필드 입력 |
-| 지원 범위 | `rules`: `users_01_01` ~ `users_03_01`. 이후 Step은 오류와 함께 `llm` 안내 |
+| 지원 범위 | `rules`: `users_01_01` ~ `users_03_01`. `users_03_02` 이후는 `rules`·`llm` 모두 실행 차단 |
 | 아이디 실패 입력 | `(대문자 포함)` / `(특수문자 포함)` / `(3자 미만)` 라벨. 필드 값은 완전 일치 ([01-false-pass.md](./01-false-pass.md) §5) |
 
 ---
@@ -151,7 +151,7 @@ CSV ──► MCP (탐색·작성) ──► spec + CSV 정비
 CSV ──► playwright-mcp-e2e rules ──► users_01_01 ~ users_03_01
 ```
 
-실무 회귀는 `playwright-test-e2e`로 확정한다. `playwright-mcp-e2e`는 같은 CSV를 MCP로 실행하는 경로이며, `rules` 지원 범위 밖은 `llm`으로만 탐색한다.
+실무 회귀는 `playwright-test-e2e`로 확정한다. `playwright-mcp-e2e`는 같은 CSV를 MCP로 실행하는 경로이며, 계정을 바꾸지 않는 미지원 Step만 `llm`으로 탐색한다. 등록된 사용자를 바꾸는 `users_03_02` 이후는 두 모드 모두 실행을 차단한다.
 
 ---
 

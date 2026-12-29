@@ -5,6 +5,23 @@ import { PROJECT_ROOT } from '../test-data/load-test-data.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+// users_03_02 이후는 이미 등록된 사용자를 확인·비활성화·삭제한다. 이 러너는 실행할 때마다
+// TEST_USER_B_ID를 새로 만들어 대상 계정이 없으므로, 다른 사용자를 바꾸지 않도록 막는다.
+const BLOCKED_SCENARIO = /^users_(03_(?!01$)|04_|05_)/;
+
+export function isBlockedScenario(scenarioId) {
+  return BLOCKED_SCENARIO.test(scenarioId);
+}
+
+export function assertScenarioAllowed(scenarioId) {
+  if (isBlockedScenario(scenarioId)) {
+    throw new Error(
+      `${scenarioId}은(는) MCP 러너에서 실행할 수 없습니다. 대상 계정이 없어 다른 사용자를 비활성화하거나 삭제할 수 있습니다.\n` +
+      'playwright-test-e2e 폴더에서 실행하세요: npx playwright test --grep "users_lifecycle"'
+    );
+  }
+}
+
 export function parseArgs(argv) {
   const args = {
     mode: process.env.RUN_MODE || 'rules',

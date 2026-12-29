@@ -202,7 +202,7 @@ async function verifyExpected(browser, step, expectedResult, testData) {
 
 /**
  * CSV Step을 규칙 기반으로 MCP 도구 호출에 매핑합니다.
- * 미지원 Step은 LLM 모드 사용을 권장합니다.
+ * 미지원 Step은 실패로 처리합니다.
  */
 export async function runStepWithRules(browser, step, expectedResult, testData) {
   if (step.includes('웹 브라우저에서') && step.includes('접속')) {
@@ -290,7 +290,7 @@ export async function runStepWithRules(browser, step, expectedResult, testData) 
     // already handled
   } else {
     throw new Error(
-      `규칙 모드에서 지원하지 않는 Step입니다. --mode llm 으로 실행하세요.\nStep: ${step}`
+      `규칙 모드에서 지원하지 않는 Step입니다. rules.js에 패턴을 추가하세요.\nStep: ${step}`
     );
   }
 

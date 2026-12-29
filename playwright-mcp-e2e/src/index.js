@@ -7,7 +7,14 @@ import { PlaywrightMcpClient } from './mcp/client.js';
 import { McpBrowser } from './mcp/browser.js';
 import { runStepWithRules } from './runners/rules.js';
 import { runStepWithLlm } from './runners/llm.js';
-import { parseArgs, printHelp, generateUniqueId, getAllowedOrigins } from './config.js';
+import {
+  parseArgs,
+  printHelp,
+  generateUniqueId,
+  getAllowedOrigins,
+  assertScenarioAllowed,
+  isBlockedScenario,
+} from './config.js';
 
 function redactSecrets(text, testData) {
   if (!text) return text;
@@ -29,10 +36,12 @@ async function main() {
   if (args.list) {
     console.log('시나리오 목록:');
     for (const id of listScenarioIds(allScenarios)) {
-      console.log(`  - ${id}`);
+      console.log(`  - ${id}${isBlockedScenario(id) ? ' (실행 불가: playwright-test-e2e의 users_lifecycle 사용)' : ''}`);
     }
     return;
   }
+
+  assertScenarioAllowed(args.scenario);
 
   generateUniqueId();
   const testData = loadTestData();

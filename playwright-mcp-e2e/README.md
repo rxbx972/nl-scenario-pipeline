@@ -12,7 +12,7 @@
 [playwright-test-e2e](../playwright-test-e2e/)가 Cursor MCP로 UI를 탐색하는 반면, 이 패키지는 **터미널에서 MCP 러너가 실행**합니다. 설계 상세는 [docs/architecture.md](docs/architecture.md)를 참고하세요.
 
 > **현황 (2026-12-29)**: 공유 CSV와 같이 Agent Studio 로그인 → 톱니바퀴 → `조직 관리` → 사용자 목록 `+ 추가` 흐름으로 `rules` 러너를 맞춰 두었습니다.  
-> **마지막 실행 (2026-12-29)**: `users_01_01` ~ `users_02_07` 9/9 통과. `users_03_01`은 2026-12-23이 마지막입니다. `users_03_02` 이후(정보 확인·비활성화·삭제)는 아직 `rules` 미지원입니다.
+> **마지막 실행 (2026-12-29)**: `users_01_01` ~ `users_02_07` 9/9 통과. `users_03_01`은 2026-12-23이 마지막입니다. `users_03_02` 이후(정보 확인·비활성화·삭제)는 두 모드 모두 실행을 차단합니다.
 
 ## Quick Start
 
@@ -43,7 +43,7 @@ npm run run:llm -- --scenario users_01_01        # llm (선택)
 npm run run -- --help
 ```
 
-> **주의**: `users_03_02` ~ `users_05_01`(정보 확인·비활성화·삭제)은 `llm` 모드로도 실행하지 마세요. 이 러너는 실행할 때마다 `TEST_USER_B_ID`를 새로 만들고 시나리오를 하나씩 실행하므로, 대상 계정이 존재하지 않아 모델이 다른 사용자를 고를 수 있습니다. 이 구간은 [playwright-test-e2e](../playwright-test-e2e/)의 `users_lifecycle`로 확인합니다.
+> **주의**: `users_03_02` ~ `users_05_01`(정보 확인·비활성화·삭제)은 `rules`와 `llm` 모두에서 실행이 차단됩니다. 이 러너는 실행할 때마다 `TEST_USER_B_ID`를 새로 만들고 시나리오를 하나씩 실행하므로, 대상 계정이 존재하지 않아 모델이 다른 사용자를 고를 수 있습니다. 이 구간은 [playwright-test-e2e](../playwright-test-e2e/)의 `users_lifecycle`로 확인합니다.
 
 ## 프로젝트 구조
 
@@ -54,7 +54,7 @@ playwright-mcp-e2e/
 │   └── load-test-data.js          # .env + JSON 병합 로더
 ├── src/
 │   ├── index.js                   # CLI 진입점 · 시나리오 실행 루프
-│   ├── config.js                  # 인자 파싱 · ID 갱신 · allowed-origins
+│   ├── config.js                  # 인자 파싱 · 실행 차단 시나리오 · ID 갱신 · allowed-origins
 │   ├── mcp/
 │   │   ├── client.js              # PlaywrightMcpClient (stdio → @playwright/mcp)
 │   │   ├── browser.js             # MCP browser_* 래퍼
@@ -104,7 +104,7 @@ cp .env.example .env
 | `BASE_URL` | 테스트 대상 URL |
 | `TEST_USER_A_ID` / `TEST_USER_A_PASSWORD` | 로그인용 계정 |
 | `TEST_USER_B_PASSWORD` / `TEST_USER_B_NAME` / `TEST_USER_B_INITIAL_PASSWORD` | 사용자 등록 테스트용 |
-| `TEST_USER_B_ID` | 실행할 때마다 `scripts/generate_unique_id.py`가 자동 갱신. 같은 폴더에서 여러 개를 동시에 실행하면 이 값을 함께 고쳐 쓰므로 주의 |
+| `TEST_USER_B_ID` | 실행할 때마다 `scripts/generate_unique_id.py`가 자동 갱신. 직접 적지 않아도 됨 |
 
 > 민감 정보(URL·계정)는 `.env`, UI 메시지·입력값은 `test-data/test-data.json`에서 관리합니다.
 
@@ -120,6 +120,8 @@ npm run run -- --scenario users_01_01
 npm run run -- --scenario users_01_02 --headed
 npm run run -- --scenario users_02_01
 ```
+
+같은 폴더에서는 **한 번에 하나씩** 실행하세요. 동시에 실행하면 브라우저 프로필이 충돌해 로그인 단계에서 실패하고(`Browser is already in use`), `.env`의 `TEST_USER_B_ID`도 함께 고쳐 씁니다.
 
 실패 시 `results/<scenario-id>/`에서 확인합니다.
 

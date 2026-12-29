@@ -43,9 +43,11 @@
 | `users_01_02` | 전체 Step. 톱니바퀴 → `조직 관리` → 사용자 목록 |
 | `users_02_01` ~ `users_02_07` | 전체 Step. 사용자 목록 `+ 추가` 모달의 유효성 검사 |
 | `users_03_01` | 전체 Step. 중복확인·소속 조직·역할 선택 후 저장 |
-| `users_03_02` 이후 | 미지원 — `llm` 모드 안내 오류 |
+| `users_03_02` 이후 | **실행 차단** (`rules`·`llm` 모두) |
 
-미지원 Step은 오류와 함께 `--mode llm` 사용을 권장합니다.
+`users_03_02` 이후는 이미 등록된 사용자를 확인·비활성화·삭제합니다. 이 러너는 실행할 때마다 `TEST_USER_B_ID`를 새로 만들어 대상 계정이 없으므로, 다른 사용자를 바꾸지 않도록 브라우저를 열기 전에 오류로 끝냅니다(`config.js`의 `assertScenarioAllowed()`). 이 구간은 `playwright-test-e2e`의 `users_lifecycle`로 확인합니다.
+
+그 밖의 미지원 Step은 오류로 끝나며, `rules.js`에 패턴을 추가해 지원합니다.
 
 ### `llm` (선택)
 
@@ -100,4 +102,4 @@ HTML 리포트·`globalTeardown`·실패 영상은 이 프로젝트에 없습니
 2. `runStepWithRules()`에 분기 추가 → `McpBrowser` 메서드 호출
 3. `npm run run -- --scenario <id>`로 회귀 확인
 
-탐색적 검증이 필요하면 먼저 `llm` 모드로 Step을 시도한 뒤, 안정화된 패턴을 `rules.js`로 옮깁니다.
+계정을 바꾸지 않는 Step은 먼저 `llm` 모드로 시도한 뒤, 안정화된 패턴을 `rules.js`로 옮깁니다.
