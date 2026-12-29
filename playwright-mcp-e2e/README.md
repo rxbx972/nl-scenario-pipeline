@@ -7,7 +7,7 @@
 | 모드 | 용도 |
 |------|------|
 | `rules` (기본) | `rules.js` 패턴 매칭 → MCP 호출. `OPENAI_API_KEY` 불필요 |
-| `llm` (선택) | OpenAI가 Step 해석 → MCP 호출. 미지원 Step 탐색용 (PoC) |
+| `llm` (선택) | OpenAI가 Step 해석 → MCP 호출. 미지원 Step 탐색용 (PoC, 2026-12 수정 이후 미확인) |
 
 [playwright-test-e2e](../playwright-test-e2e/)가 Cursor MCP로 UI를 탐색하는 반면, 이 패키지는 **터미널에서 MCP 러너가 실행**합니다. 설계 상세는 [docs/architecture.md](docs/architecture.md)를 참고하세요.
 
@@ -38,10 +38,12 @@ npm run run -- --scenario users_01_01
 ```bash
 npm run run -- --scenario users_01_01              # rules (기본)
 npm run run -- --scenario users_01_02 --headed   # 조직 관리 이동
-npm run run -- --scenario users_03_01            # 사용자 등록
-npm run run:llm -- --scenario users_03_02        # 미지원 Step은 llm
+npm run run -- --scenario users_03_01            # 사용자 등록 (실행할 때마다 계정 1개가 남음)
+npm run run:llm -- --scenario users_01_01        # llm (선택)
 npm run run -- --help
 ```
+
+> **주의**: `users_03_02` ~ `users_05_01`(정보 확인·비활성화·삭제)은 `llm` 모드로도 실행하지 마세요. 이 러너는 실행할 때마다 `TEST_USER_B_ID`를 새로 만들고 시나리오를 하나씩 실행하므로, 대상 계정이 존재하지 않아 모델이 다른 사용자를 고를 수 있습니다. 이 구간은 [playwright-test-e2e](../playwright-test-e2e/)의 `users_lifecycle`로 확인합니다.
 
 ## 프로젝트 구조
 
@@ -58,7 +60,7 @@ playwright-mcp-e2e/
 │   │   ├── browser.js             # MCP browser_* 래퍼
 │   │   └── snapshot.js            # 스냅샷 텍스트 유틸
 │   ├── scenario/
-│   │   ├── load-csv.js            # CSV 로드
+│   │   ├── load-csv.js            # CSV 로드 (따옴표·쉼표 파싱)
 │   │   └── placeholders.js        # 플레이스홀더 치환
 │   └── runners/
 │       ├── rules.js               # 패턴 매칭 실행 (기본)
@@ -102,7 +104,7 @@ cp .env.example .env
 | `BASE_URL` | 테스트 대상 URL |
 | `TEST_USER_A_ID` / `TEST_USER_A_PASSWORD` | 로그인용 계정 |
 | `TEST_USER_B_PASSWORD` / `TEST_USER_B_NAME` / `TEST_USER_B_INITIAL_PASSWORD` | 사용자 등록 테스트용 |
-| `TEST_USER_B_ID` | 비워 두면 실행 시작 시 `scripts/generate_unique_id.py`가 자동 갱신 |
+| `TEST_USER_B_ID` | 실행할 때마다 `scripts/generate_unique_id.py`가 자동 갱신. 같은 폴더에서 여러 개를 동시에 실행하면 이 값을 함께 고쳐 쓰므로 주의 |
 
 > 민감 정보(URL·계정)는 `.env`, UI 메시지·입력값은 `test-data/test-data.json`에서 관리합니다.
 
@@ -116,7 +118,7 @@ cp .env.example .env
 npm run list
 npm run run -- --scenario users_01_01
 npm run run -- --scenario users_01_02 --headed
-npm run run -- --scenario users_03_01
+npm run run -- --scenario users_02_01
 ```
 
 실패 시 `results/<scenario-id>/`에서 확인합니다.
@@ -130,4 +132,4 @@ HTML 리포트·영상은 이 패키지에 없습니다. 상세: [docs/architect
 
 ---
 
-**마지막 업데이트**: 2026년 12월 23일
+**마지막 업데이트**: 2026년 12월 29일

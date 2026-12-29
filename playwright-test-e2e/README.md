@@ -25,12 +25,14 @@ Agent Studio는 AI 에이전트 운영 화면이고, 이 패키지는 그중 로
 | 설정 메뉴 | `사이트 관리`, `조직 관리`, `권한 관리` |
 | 조직 관리 | 조직 구조와 소속 사용자 목록을 관리. 사용자 검색, 역할 필터, 목록 `+ 추가` |
 | 사용자 추가 | 이름, 아이디 중복확인, 비밀번호, 소속 조직, 역할을 입력하고 `저장` |
+| 사용자 관리 | 사용자 카드의 ⋮ 메뉴에서 `수정`·`비활성화`·`삭제`. 비활성화와 삭제는 확인창을 거친다 |
 
 | 단계 | 현재 UI |
 |------|---------|
 | 로그인 | `{BASE_URL}/login` |
 | 사용자 관리 이동 | 우측 최상단 톱니바퀴 → `조직 관리` |
 | 사용자 등록 | 사용자 목록의 `+ 추가` → `사용자 추가` 모달 → 중복확인·소속 조직·역할 선택 후 `저장` |
+| 정보 확인·비활성화·삭제 | 등록한 아이디로 검색 → 카드의 ⋮ 메뉴 → `수정` / `비활성화` / `삭제` |
 
 조직 관리 화면에는 `추가` 버튼이 두 개 있습니다. 사용자 등록은 **사용자 목록** 쪽만 사용합니다. 실제 URL·계정은 `.env`에만 둡니다. CSV 작성 규칙은 [scenario-writing-guide.md](../test-data/scenario-writing-guide.md)를 참고하세요.
 
@@ -41,7 +43,7 @@ Agent Studio는 AI 에이전트 운영 화면이고, 이 패키지는 그중 로
 cp .env.example .env   # BASE_URL, TEST_USER_* 입력
 npm install
 npx playwright install
-npx playwright test tests/agent-studio-users-test.spec.js
+npx playwright test --grep "users_0[12]_"   # 계정을 만들지 않는 9개 시나리오
 ```
 
 ## 프로젝트 구조
@@ -114,16 +116,17 @@ cp .env.example .env
 ## 실행
 
 ```bash
-npx playwright test tests/agent-studio-users-test.spec.js
-npx playwright test --grep "users_02_01"
-npx playwright test --grep-invert "users_lifecycle"
-npx playwright test --headed --reporter=list
+npx playwright test --grep "users_0[12]_"              # 로그인·이동·유효성 검사 (계정을 만들지 않음)
+npx playwright test --grep "users_02_01"               # 시나리오 1개
+npx playwright test --grep "users_lifecycle"           # 등록 → 정보 확인 → 비활성화 → 삭제
+npx playwright test --grep "users_0[12]_" --headed --reporter=list
 npx playwright show-report
 ```
 
-`users_lifecycle`(등록 → 정보 확인 → 비활성화 → 삭제)은 현행 사용자 목록의 ⋮ 메뉴에 맞춰 고쳤습니다. 2026-12-29에 스테이징에서 테스트 계정 1개로 등록부터 삭제까지 통과했습니다(11.8초).
+> **주의**: `--grep` 없이 실행하면 `users_03_01`과 `users_lifecycle`까지 실행되어 대상 서버에 계정이 만들어집니다.
 
-`users_03_01`은 실행할 때마다 계정이 1개 남습니다. `users_lifecycle`도 계정을 1개 만들며, 삭제 전에 실패하면 그 계정이 남습니다. 계정을 만들지 않으려면 `--grep "users_0[12]_"`로 실행합니다.
+- `users_03_01`: 삭제 단계가 없어 실행할 때마다 계정이 1개 남습니다.
+- `users_lifecycle`: 계정 1개를 등록한 뒤 스스로 삭제합니다. 삭제 전에 실패하면 그 계정이 남습니다. 대상은 이번에 등록한 `TEST_USER_B_ID`로만 찾고, 확인창의 아이디까지 맞을 때만 비활성화·삭제합니다.
 
 실패 시 `test-results/users-XX-YY-chromium/`에서 `video.webm`, `failed.png`, `error-context.md`를 확인합니다. 아티팩트 설정 상세는 [architecture.md#테스트-아티팩트](docs/architecture.md#테스트-아티팩트).
 
