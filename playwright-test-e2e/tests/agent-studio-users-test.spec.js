@@ -184,13 +184,144 @@ async function searchUserById(page, userId) {
     await expect(page.getByText(userId, { exact: true }).first()).toBeVisible({ timeout: 10000 });
 }
 
+// 확인·비활성화·삭제는 이번에 등록한 사용자 B에게만 한다.
+// 로그인 계정과 다른 테스트 계정도 이름이 같을 수 있어 이름으로는 찾지 않는다.
+function registeredUserId(testData) {
+    const { A, B } = testData.test_users;
+    if (!B.id || B.id === A.id) {
+        throw new Error(`변경할 사용자 아이디가 올바르지 않습니다: '${B.id}'`);
+    }
+    return B.id;
+}
+
+function registeredUserCard(page, testData) {
+    return page
+        .getByText(registeredUserId(testData), { exact: true })
+        .locator('xpath=ancestor::*[.//*[@role="group" and contains(@aria-label, "상태 및 작업")]][1]');
+}
+
+function userModal(page, title) {
+    return page.locator('.MuiModal-root').filter({ has: page.getByText(title, { exact: true }) });
+}
+
+// 화면에 남은 이전 목록을 보지 않도록 새로고침한 뒤 아이디로 검색한다
+async function searchRegisteredUser(page, testData) {
+    const userId = registeredUserId(testData);
+
+    await page.reload();
+    await expect(page).toHaveURL(/\/users$/);
+    await page.locator('[role="combobox"]').filter({ hasText: /^(이름|아이디)$/ }).first().click();
+    await page.getByRole('option', { name: '아이디', exact: true }).click();
+
+    const searched = page.waitForResponse((response) => {
+        const params = new URL(response.url()).searchParams;
+        return params.get('searchType') === 'USER_ID' && params.get('searchQuery') === userId;
+    }, { timeout: 10000 });
+    await page.getByPlaceholder('사용자 검색').fill(userId);
+    expect((await searched).ok(), '사용자 검색 요청이 실패했습니다').toBeTruthy();
+}
+
+async function runLifecycleStep(page, step, testData) {
+    const menu = step.match(/^사용자 목록에서 '아이디'가 (\S+)인 사용자의 '(수정|비활성화|삭제)' 메뉴 클릭$/);
+    if (menu) {
+        const [, userId, action] = menu;
+        expect(userId, 'Step의 아이디가 등록한 사용자와 다릅니다').toBe(registeredUserId(testData));
+
+        await searchRegisteredUser(page, testData);
+        const card = registeredUserCard(page, testData);
+        await expect(card).toHaveCount(1);
+        await card.getByRole('group', { name: /상태 및 작업$/ }).getByRole('button').click();
+        await page.getByRole('menuitem', { name: action, exact: true }).click();
+        return true;
+    }
+
+    const confirm = step.match(/^사용자 (비활성화|삭제) 확인창에서 '(비활성화|삭제)' 버튼 클릭$/);
+    if (confirm) {
+        const [, title, action] = confirm;
+        expect(action, '확인창과 버튼 이름이 다릅니다').toBe(title);
+
+        const modal = userModal(page, `사용자 ${action}`);
+        await expect(modal).toContainText(`(${registeredUserId(testData)})을 ${action}하시겠습니까?`);
+
+        const changed = page.waitForResponse(
+            (response) => response.request().method() === 'PATCH' && response.url().includes('/change-status'),
+            { timeout: 10000 }
+        );
+        await modal.getByRole('button', { name: action, exact: true }).click();
+        const response = await changed;
+        expect(response.ok(), `${action} 요청이 실패했습니다: HTTP ${response.status()}`).toBeTruthy();
+        return true;
+    }
+
+    if (step === '사용자 수정 화면에서 사용자 정보 확인') {
+        await expect(userModal(page, '사용자 수정')).toBeVisible();
+        return true;
+    }
+
+    if (step === "사용자 수정 화면에서 '취소' 버튼 클릭") {
+        await userModal(page, '사용자 수정').getByRole('button', { name: '취소', exact: true }).click();
+        return true;
+    }
+
+    if (/^사용자 목록에서 \S+ 사용자(의 상태| 존재 여부) 확인$/.test(step)) {
+        await searchRegisteredUser(page, testData);
+        return true;
+    }
+
+    return false;
+}
+
+async function verifyLifecycleResult(page, expectedResult, testData) {
+    const { id, name } = testData.test_users.B;
+    const editModal = userModal(page, '사용자 수정');
+
+    if (expectedResult === '사용자 수정 화면이 표시된다') {
+        await expect(editModal).toBeVisible();
+
+    } else if (expectedResult === `사용자 수정 화면에 이름 ${name}와 아이디 ${id}가 표시된다`) {
+        await expect(editModal.locator('input[name="name"]')).toHaveValue(name);
+        await expect(editModal.locator('input[name="userId"]')).toHaveValue(id);
+
+    } else if (expectedResult === '사용자 수정 화면이 닫힌다') {
+        await expect(editModal).toBeHidden();
+
+    } else if (expectedResult === `${id} 사용자의 비활성화 확인창이 표시된다`) {
+        await expect(userModal(page, '사용자 비활성화')).toContainText(`(${id})`);
+
+    } else if (expectedResult === `${id} 사용자의 삭제 확인창이 표시된다`) {
+        await expect(userModal(page, '사용자 삭제')).toContainText(`(${id})`);
+
+    } else if (expectedResult === '사용자 비활성화 처리가 완료되고 확인창이 닫힌다') {
+        await expect(userModal(page, '사용자 비활성화')).toBeHidden();
+
+    } else if (expectedResult === '사용자 삭제 처리가 완료되고 확인창이 닫힌다') {
+        await expect(userModal(page, '사용자 삭제')).toBeHidden();
+
+    } else if (expectedResult === `${id} 사용자의 상태가 '비활성화'로 표시된다`) {
+        const status = registeredUserCard(page, testData).getByRole('group', { name: /상태 및 작업$/ });
+        await expect(status.getByText('비활성화', { exact: true })).toBeVisible();
+
+    } else if (expectedResult === `${id} 사용자가 목록에서 제거되어 더 이상 표시되지 않는다`) {
+        await expect(page.getByText('사용자가 없습니다.', { exact: true })).toBeVisible();
+        await expect(page.getByText(id, { exact: true })).toHaveCount(0);
+
+    } else {
+        return false;
+    }
+
+    return true;
+}
+
 // 시나리오별 테스트 실행 함수
 async function executeScenario(page, scenario, testData) {
     const step = replacePlaceholders(scenario.Step, testData);
     const expectedResult = replacePlaceholders(scenario['Expected Result'], testData);
 
     // 단계별 실행 로직
-    if (step.includes('웹 브라우저에서') && step.includes('접속')) {
+    if (await runLifecycleStep(page, step, testData)) {
+        // 등록한 사용자의 확인·비활성화·삭제 단계 실행 완료
+
+    } else if (step.includes('웹 브라우저에서') && step.includes('접속')) {
         const targetUrl = step.includes('/login') ? getLoginUrl(testData) : testData.domain;
         await page.goto(targetUrl);
         await page.waitForLoadState('networkidle');
@@ -323,321 +454,15 @@ async function executeScenario(page, scenario, testData) {
         if (await confirmButton.count()) {
             await confirmButton.first().click();
         }
-    } else if ((step.includes('사용자 목록 화면에서')) && step.includes('사용자를 클릭')) {
-        // 사용자 목록에서 특정 사용자 클릭
-        console.log('=== 디버깅: 사용자 클릭 ===');
-        
-        // 기존 'auto테스트' 사용자 찾기
-        const targetUserName = 'auto테스트';
-        console.log('찾을 사용자 이름:', targetUserName);
-        console.log('현재 URL:', page.url());
-        
-        // 화면 새로고침 대기
-        await page.waitForTimeout(3000);
-        
-        // 현재 화면 내용 확인
-        const pageText = await page.textContent('body');
-        console.log('현재 화면에 사용자 이름 포함 여부:', pageText.includes(targetUserName));
-        
-        // 화면 내용에서 사용자 이름 검색
-        const userNameRegex = new RegExp(targetUserName, 'g');
-        const matches = pageText.match(userNameRegex);
-        console.log('화면에서 찾은 사용자 이름 개수:', matches ? matches.length : 0);
-        
-        // 다양한 방법으로 사용자 행 찾기 시도
-        let userRow = null;
-        let clickSuccess = false;
-        
-        // 방법 1: 직접 텍스트로 찾기
-        try {
-            userRow = page.locator(`text="${targetUserName}"`).first();
-            await userRow.waitFor({ timeout: 5000 });
-            console.log('방법 1 성공: 직접 텍스트로 찾음');
-            await userRow.click();
-            await page.waitForLoadState('networkidle');
-            clickSuccess = true;
-        } catch (error) {
-            console.log('방법 1 실패:', error.message);
-        }
-        
-        // 방법 2: 테이블 셀에서 찾기
-        if (!clickSuccess) {
-            try {
-                userRow = page.locator(`td:has-text("${targetUserName}")`).first();
-                await userRow.waitFor({ timeout: 5000 });
-                console.log('방법 2 성공: 테이블 셀에서 찾음');
-                await userRow.click();
-                await page.waitForLoadState('networkidle');
-                clickSuccess = true;
-            } catch (error) {
-                console.log('방법 2 실패:', error.message);
-            }
-        }
-        
-        // 방법 3: 링크로 찾기
-        if (!clickSuccess) {
-            try {
-                userRow = page.locator(`a:has-text("${targetUserName}")`).first();
-                await userRow.waitFor({ timeout: 5000 });
-                console.log('방법 3 성공: 링크로 찾음');
-                await userRow.click();
-                await page.waitForLoadState('networkidle');
-                clickSuccess = true;
-            } catch (error) {
-                console.log('방법 3 실패:', error.message);
-            }
-        }
-        
-        // 방법 4: 행 전체에서 찾기
-        if (!clickSuccess) {
-            try {
-                userRow = page.locator(`tr:has-text("${targetUserName}")`).first();
-                await userRow.waitFor({ timeout: 5000 });
-                console.log('방법 4 성공: 행 전체에서 찾음');
-                await userRow.click();
-                await page.waitForLoadState('networkidle');
-                clickSuccess = true;
-            } catch (error) {
-                console.log('방법 4 실패:', error.message);
-            }
-        }
-        
-        if (!clickSuccess) {
-            console.log('모든 방법 실패, 스크린샷 저장');
-            await page.screenshot({ path: 'debug-user-not-found.png' });
-            console.log('스크린샷 저장됨: debug-user-not-found.png');
-        } else {
-            console.log('클릭 성공! 클릭 후 URL:', page.url());
-        }
-
-    } else if (step.includes('사용자 상세 화면에서 사용자 정보 확인')) {
-        // 사용자 상세 화면에서 이름과 아이디 확인 (디버깅 추가)
-        const nameValue = 'auto테스트';
-        const idValue = 'testuser250804171740'; // 기존 사용자 ID
-        
-        console.log('=== 디버깅: 사용자 상세 정보 확인 ===');
-        console.log('찾을 이름:', nameValue);
-        console.log('찾을 아이디:', idValue);
-        
-        // 현재 URL 확인
-        const currentUrl = page.url();
-        console.log('현재 URL:', currentUrl);
-        
-        // 상세 화면 로드 대기
-        await page.waitForTimeout(3000);
-        
-        // 화면 전체에서 텍스트 검색
-        const pageContent = await page.content();
-        const hasNameInPage = pageContent.includes(nameValue);
-        const hasIdInPage = pageContent.includes(idValue);
-        
-        console.log('화면에 이름 포함 여부:', hasNameInPage);
-        console.log('화면에 아이디 포함 여부:', hasIdInPage);
-        
-        // 화면 내용 일부 출력 (디버깅용)
-        const pageText = await page.textContent('body');
-        console.log('화면 텍스트 (처음 500자):', pageText.substring(0, 500));
-        
-        // 또는 더 구체적인 요소 검색
-        const nameElements = page.locator(`text="${nameValue}"`);
-        const idElements = page.locator(`text="${idValue}"`);
-        
-        const hasNameElement = await nameElements.count() > 0;
-        const hasIdElement = await idElements.count() > 0;
-        
-        console.log('이름 요소 개수:', hasNameElement);
-        console.log('아이디 요소 개수:', hasIdElement);
-        
-        // 다양한 방법으로 확인
-        const hasName = hasNameInPage || hasNameElement;
-        const hasId = hasIdInPage || hasIdElement;
-        
-        console.log('최종 결과 - 이름 존재:', hasName, '아이디 존재:', hasId);
-        
-        // 스크린샷 저장 (디버깅용)
-        await page.screenshot({ path: 'debug-user-detail.png' });
-        console.log('스크린샷 저장됨: debug-user-detail.png');
-        
-        // 상세 화면 URL 확인도 포함
-        const isDetailPage = currentUrl.includes('/users/detail/');
-        expect(isDetailPage || (hasName && hasId)).toBeTruthy();
-
-    } else if (step.includes('[변경] 버튼 클릭')) {
-        // 사용자 상세 화면에서 변경 버튼 클릭
-        console.log('=== 디버깅: 변경 버튼 클릭 ===');
-        
-        // 모든 변경 버튼 찾기
-        const allChangeButtons = page.locator('button:has-text("변경"), button:has-text("수정"), button:has-text("편집")');
-        const buttonCount = await allChangeButtons.count();
-        console.log('찾은 변경 버튼 개수:', buttonCount);
-        
-        // 상태와 관련된 변경 버튼 찾기
-        let statusChangeButton = null;
-        
-        // 방법 1: '활성' 또는 'Active' 텍스트 우측의 변경 버튼 찾기
-        try {
-            statusChangeButton = page.locator('text="활성", text="Active"').locator('..').locator('button:has-text("변경")').first();
-            await statusChangeButton.waitFor({ timeout: 3000 });
-            console.log('방법 1 성공: 활성/Active 텍스트 우측의 변경 버튼 찾음');
-        } catch (error) {
-            console.log('방법 1 실패:', error.message);
-        }
-        
-        // 방법 2: 상태 관련 요소 근처의 변경 버튼 찾기
-        if (!statusChangeButton) {
-            try {
-                statusChangeButton = page.locator('select, [class*="status"], [data-testid*="status"]').locator('..').locator('button:has-text("변경")').first();
-                await statusChangeButton.waitFor({ timeout: 3000 });
-                console.log('방법 2 성공: 상태 선택 요소 근처의 변경 버튼 찾음');
-            } catch (error) {
-                console.log('방법 2 실패:', error.message);
-            }
-        }
-        
-        // 방법 3: 모든 변경 버튼을 순회하면서 상태 관련 버튼 찾기
-        if (!statusChangeButton) {
-            try {
-                for (let i = 0; i < buttonCount; i++) {
-                    const button = allChangeButtons.nth(i);
-                    const buttonText = await button.textContent();
-                    const parentText = await button.locator('..').textContent();
-                    
-                    console.log(`버튼 ${i}: "${buttonText}", 부모 텍스트: "${parentText}"`);
-                    
-                    if (parentText.includes('상태') || parentText.includes('Status')) {
-                        statusChangeButton = button;
-                        console.log(`방법 3 성공: 버튼 ${i}가 상태 관련 버튼임`);
-                        break;
-                    }
-                }
-            } catch (error) {
-                console.log('방법 3 실패:', error.message);
-            }
-        }
-        
-        // 방법 4: 마지막 변경 버튼 사용 (상태 변경 버튼이 보통 마지막에 위치)
-        try {
-            statusChangeButton = allChangeButtons.last();
-            console.log('방법 4 성공: 마지막 변경 버튼 사용');
-        } catch (error) {
-            console.log('방법 4 실패:', error.message);
-        }
-        
-        if (statusChangeButton) {
-            await statusChangeButton.click();
-            await page.waitForLoadState('networkidle');
-            console.log('상태 변경 버튼 클릭 성공!');
-        } else {
-            console.log('상태 변경 버튼을 찾을 수 없음');
-            await page.screenshot({ path: 'debug-status-change-button-not-found.png' });
-        }
-
-    } else if (step.includes('상태 필드를') && step.includes('변경')) {
-        // 상태 필드 변경
-        console.log('=== 디버깅: 상태 필드 변경 ===');
-        
-        let statusSelect = null;
-        let selectSuccess = false;
-        
-        // 방법 1: 일반적인 select 요소 찾기
-        try {
-            statusSelect = page.locator('select').first();
-            await statusSelect.waitFor({ timeout: 5000 });
-            console.log('방법 1 성공: 일반 select 요소 찾음');
-            
-            if (step.includes('활성') && step.includes('비활성')) {
-                await statusSelect.selectOption('비활성');
-            } else if (step.includes('비활성') && step.includes('삭제')) {
-                await statusSelect.selectOption('삭제');
-            }
-            selectSuccess = true;
-        } catch (error) {
-            console.log('방법 1 실패:', error.message);
-        }
-        
-        // 방법 2: 더 구체적인 선택자로 찾기
-        if (!selectSuccess) {
-            try {
-                statusSelect = page.locator('select[name*="status"], select[data-testid*="status"], .status-select, select[class*="status"]').first();
-                await statusSelect.waitFor({ timeout: 5000 });
-                console.log('방법 2 성공: 구체적인 status select 요소 찾음');
-                
-                if (step.includes('활성') && step.includes('비활성')) {
-                    await statusSelect.selectOption('비활성');
-                } else if (step.includes('비활성') && step.includes('삭제')) {
-                    await statusSelect.selectOption('삭제');
-                }
-                selectSuccess = true;
-            } catch (error) {
-                console.log('방법 2 실패:', error.message);
-            }
-        }
-        
-        // 방법 3: 드롭다운이나 다른 형태의 상태 선택 요소 찾기
-        if (!selectSuccess) {
-            try {
-                statusSelect = page.locator('[role="combobox"], [data-testid*="status"], .dropdown, .status-dropdown').first();
-                await statusSelect.waitFor({ timeout: 5000 });
-                console.log('방법 3 성공: 드롭다운 형태의 상태 선택 요소 찾음');
-                
-                await statusSelect.click();
-                await page.waitForTimeout(1000);
-                
-                if (step.includes('활성') && step.includes('비활성')) {
-                    const inactiveOption = page.locator('text="비활성", option:has-text("비활성"), [role="option"]:has-text("비활성")').first();
-                    await inactiveOption.click();
-                } else if (step.includes('비활성') && step.includes('삭제')) {
-                    const deleteOption = page.locator('text="삭제", option:has-text("삭제"), [role="option"]:has-text("삭제")').first();
-                    await deleteOption.click();
-                }
-                selectSuccess = true;
-            } catch (error) {
-                console.log('방법 3 실패:', error.message);
-            }
-        }
-        
-        if (!selectSuccess) {
-            console.log('모든 상태 선택 방법 실패');
-            await page.screenshot({ path: 'debug-status-select-failed.png' });
-        } else {
-            console.log('상태 변경 성공!');
-        }
-        
-        await page.waitForTimeout(1000);
-
-    } else if (step.includes('[저장] 버튼 클릭')) {
-        // 저장 버튼 클릭
-        const saveButton = page.locator('button:has-text("저장"), button:has-text("확인"), button[type="submit"]').first();
-        await saveButton.click();
-        await page.waitForLoadState('networkidle');
-        await page.waitForTimeout(2000);
-
-    } else if (step.includes('[목록] 버튼 클릭')) {
-        // 목록 버튼 클릭
-        const listButton = page.locator('button:has-text("목록"), a:has-text("목록"), .back-to-list').first();
-        await listButton.click();
-        await page.waitForLoadState('networkidle');
-
-    } else if (step.includes('사용자 목록에서') && step.includes('상태 확인')) {
-        // 사용자 목록에서 특정 사용자의 상태 확인
-        const userRow = page.locator(`tr:has-text("${testData.test_users.B.id}"), .user-item:has-text("${testData.test_users.B.id}")`).first();
-        const statusCell = userRow.locator('td:has-text("비활성"), .status:has-text("비활성"), [data-testid*="status"]:has-text("비활성")');
-        
-        const hasInactiveStatus = await statusCell.count() > 0;
-        expect(hasInactiveStatus).toBeTruthy();
-
-    } else if (step.includes('사용자 목록에서') && step.includes('존재 여부 확인')) {
-        // 사용자 목록에서 특정 사용자가 제거되었는지 확인
-        const userRow = page.locator(`tr:has-text("${testData.test_users.B.id}"), .user-item:has-text("${testData.test_users.B.id}")`);
-        
-        const userExists = await userRow.count() > 0;
-        expect(userExists).toBeFalsy(); // 사용자가 존재하지 않아야 함
     } else if (!isActionExempt(step)) {
         throw new Error(`지원하지 않는 Step입니다: ${step}`);
     }
 
     // 예상 결과 검증
-    if (expectedResult.includes('로그인 화면이 표시된다')) {
+    if (await verifyLifecycleResult(page, expectedResult, testData)) {
+        // 등록한 사용자의 확인·비활성화·삭제 결과 검증 완료
+
+    } else if (expectedResult.includes('로그인 화면이 표시된다')) {
         const currentUrl = page.url();
         const loginUrl = getLoginUrl(testData);
         expect(
@@ -684,10 +509,6 @@ async function executeScenario(page, scenario, testData) {
         await expect(userAddModal(page)).toBeHidden();
         await expect(page).toHaveURL(/\/users$/);
 
-    } else if (expectedResult.includes('변경사항이 저장되고 저장 완료 메시지가 표시된다')) {
-        const saveMessage = page.getByText(/저장|완료|성공/).first();
-        await expect(saveMessage).toBeVisible();
-
     } else if (
         expectedResult.includes('대시보드') ||
         expectedResult.includes('로그인 성공') ||
@@ -728,43 +549,6 @@ async function executeScenario(page, scenario, testData) {
     } else if (expectedResult.includes('사용자 목록') || expectedResult.includes('+ 추가')) {
         await expect(page.getByText('사용자 목록', { exact: true })).toBeVisible();
         await expect(userListAddButton(page)).toBeVisible();
-
-    } else if (
-        expectedResult.includes('사용자 상세 화면이 표시된다') ||
-        expectedResult.includes('사용자 상세 화면으로 이동한다')
-    ) {
-        const currentUrl = page.url();
-        const isDetailPage = currentUrl.includes('/users/') && !currentUrl.includes('/register');
-        expect(isDetailPage).toBeTruthy();
-
-        if (expectedResult.includes(testData.test_users.B.name)) {
-            await expectVisibleText(page, testData.test_users.B.name);
-        }
-        if (expectedResult.includes(testData.test_users.B.id)) {
-            await expectVisibleText(page, testData.test_users.B.id);
-        }
-
-    } else if (expectedResult.includes('사용자 정보 편집 모드로 전환된다')) {
-        const editElements = page.locator('input[readonly="false"], input:not([readonly]), select:not([disabled]), button:has-text("저장"), button:has-text("취소")');
-        expect(await editElements.count() > 0).toBeTruthy();
-
-    } else if (expectedResult.includes("상태 필드가 '비활성'으로 변경된다")) {
-        await expectVisibleText(page, '비활성');
-
-    } else if (expectedResult.includes("상태 필드가 '삭제'로 변경된다")) {
-        await expectVisibleText(page, '삭제');
-
-    } else if (expectedResult.includes("상태가 '비활성'으로 표시된다")) {
-        const userRow = page.locator(`tr:has-text("${testData.test_users.B.id}"), .user-item:has-text("${testData.test_users.B.id}")`).first();
-        await expect(userRow.getByText('비활성')).toBeVisible();
-
-    } else if (expectedResult.includes('목록에서 제거되어 더 이상 표시되지 않는다')) {
-        const userRow = page.locator(`tr:has-text("${testData.test_users.B.id}"), .user-item:has-text("${testData.test_users.B.id}")`);
-        expect(await userRow.count()).toBe(0);
-
-    } else if (expectedResult.includes('사용자 목록 화면으로 이동한다')) {
-        await expect(page).toHaveURL(/\/users$/);
-        await expect(page.getByText('사용자 목록', { exact: true })).toBeVisible();
 
     } else if (!isVerificationExempt(expectedResult)) {
         throw new Error(`Expected Result에 맞는 검증 분기가 없습니다: ${expectedResult}`);
@@ -904,46 +688,20 @@ test.describe('CSV 자연어 시나리오 테스트', () => {
         }
     });
 
-    test('users_lifecycle: 등록 → 상세확인 → 비활성화 → 삭제', async ({ page }) => {
+    test('users_lifecycle: 등록 → 정보 확인 → 비활성화 → 삭제', async ({ page }) => {
+        test.setTimeout(90000);
+
         // 로그인 및 사용자 등록 화면으로 이동
         await performLogin(page, testData);
         await navigateToUserManagement(page);
         await navigateToUserRegistration(page);
 
-        // 1. 사용자 등록 (users_03_01)
-        console.log('=== 1단계: 사용자 등록 시작 ===');
-        const registrationScenarios = getScenarioSteps(scenarios, 'users_03_01');
-        for (const scenario of registrationScenarios) {
-            await executeScenario(page, scenario, testData);
+        for (const scenarioId of ['users_03_01', 'users_03_02', 'users_04_01', 'users_05_01']) {
+            await test.step(scenarioId, async () => {
+                for (const scenario of getScenarioSteps(scenarios, scenarioId)) {
+                    await executeScenario(page, scenario, testData);
+                }
+            });
         }
-
-        // 2. 사용자 상세 정보 확인 (users_03_02)
-        console.log('=== 2단계: 사용자 상세 정보 확인 시작 ===');
-        const detailScenarios = getScenarioSteps(scenarios, 'users_03_02');
-        console.log('users_03_02 시나리오 개수:', detailScenarios.length);
-        for (const scenario of detailScenarios) {
-            console.log('=== 실행할 단계 ===');
-            console.log('Step ID:', scenario['Step Id']);
-            console.log('Step:', scenario.Step);
-            console.log('Expected Result:', scenario['Expected Result']);
-            console.log('Precondition:', scenario.Precondition);
-            await executeScenario(page, scenario, testData);
-        }
-
-        // 3. 사용자 상태 비활성화 (users_04_01)
-        console.log('=== 3단계: 사용자 상태 비활성화 시작 ===');
-        const deactivateScenarios = getScenarioSteps(scenarios, 'users_04_01');
-        for (const scenario of deactivateScenarios) {
-            await executeScenario(page, scenario, testData);
-        }
-
-        // 4. 사용자 삭제 (users_05_01)
-        console.log('=== 4단계: 사용자 삭제 시작 ===');
-        const deleteScenarios = getScenarioSteps(scenarios, 'users_05_01');
-        for (const scenario of deleteScenarios) {
-            await executeScenario(page, scenario, testData);
-        }
-
-        console.log('=== 사용자 라이프사이클 통합 테스트 완료 ===');
     });
-}); 
+});

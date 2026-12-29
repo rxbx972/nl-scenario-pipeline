@@ -56,11 +56,11 @@ Agent Studio의 로그인·설정·조직 관리 화면으로 파이프라인을
 
 조직 구조 쪽 `추가`는 사용자 등록에 사용하지 않습니다. 실제 URL·계정은 `.env`에만 두고, 시나리오 문구는 [scenario-writing-guide.md](test-data/scenario-writing-guide.md)를 따릅니다.
 
-**[playwright-test-e2e](playwright-test-e2e/)** — 마지막 성공 실행 2026-12-23: 10/10 통과, 10.3초 (`users_lifecycle` 제외).  
+**[playwright-test-e2e](playwright-test-e2e/)** — 마지막 성공 실행 2026-12-29: `users_01_01` ~ `users_02_07` 9/9, `users_lifecycle` 통과. `users_03_01` 단독 실행은 2026-12-23이 마지막입니다.  
 `users_01_01` ~ `users_03_01`까지 로그인·조직 관리 이동·유효성 검사·사용자 등록을 검증합니다.  
-`users_03_02` 이후(상세·비활성화·삭제)와 `users_lifecycle`는 현행 목록/상세 UI에 맞춰 재개하지 않았습니다.
+`users_lifecycle`(등록 → 정보 확인 → 비활성화 → 삭제)은 현행 사용자 목록의 ⋮ 메뉴에 맞춰 고쳤습니다. 2026-12-29에 스테이징에서 테스트 계정 1개로 등록부터 삭제까지 통과했습니다(11.8초).
 
-**[playwright-mcp-e2e](playwright-mcp-e2e/)** — 마지막 성공 실행 2026-12-23: `rules`로 `users_01_01` ~ `users_03_01` 통과.  
+**[playwright-mcp-e2e](playwright-mcp-e2e/)** — 마지막 성공 실행 2026-12-29: `rules`로 `users_01_01` ~ `users_02_07` 9/9 통과. `users_03_01`은 2026-12-23이 마지막입니다.  
 `users_03_02` 이후는 아직 `rules` 미지원이며 `llm` 모드를 사용합니다.
 
 ## 주요 이슈와 해결

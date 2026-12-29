@@ -1,7 +1,7 @@
 # UI 셀렉터 불안정 — 다중 fallback locator
 
 > **문서 시점**: 2025.07 ~ 2025.08 `users_lifecycle` 시나리오 구현 기간. 2026.12 현행 조직 관리 UI 반영  
-> **현재 코드**: 등록 흐름은 사용자 목록 `+ 추가` 모달. lifecycle fallback은 spec에 남아 있으나 **현행 UI에 맞춰 재개하지 않음**
+> **현재 코드**: 등록 흐름은 사용자 목록 `+ 추가` 모달. lifecycle은 2026-12-29에 목록 카드의 ⋮ 메뉴 기준으로 다시 작성했고 **fallback은 제거함**
 
 ---
 
@@ -129,7 +129,7 @@ Playwright 기본 아티팩트(영상, `failed.png`)와 함께, Step별 커스�
 | 저장 완료 | URL만 `/users` | 모달이 닫히고, 검색 유형을 `아이디`로 바꾼 뒤 새 아이디가 목록에 보이는지 확인 |
 | MCP 메뉴 클릭 | 현재 줄 + 다음 줄에서 이름 검색 | **같은 줄**의 이름만 매칭. `사이트 관리` 다음 줄이 `조직 관리`라서 다음 줄까지 보면 다른 메뉴를 누름 |
 
-사용자 목록은 테이블이 아니라 카드다. `users_03_02` 이후와 `users_lifecycle`는 예전 상세·상태·삭제 UI를 가정하므로, 2026-12-23 기준으로 재개하지 않았다. spec의 fallback 체인은 그 이전 구현으로 남아 있다.
+사용자 목록은 테이블이 아니라 카드다. 상세 페이지도 없고, 카드의 ⋮ 메뉴에서 `수정`·`비활성화`·`삭제`를 실행한다. 2026-12-29에 `users_03_02` 이후를 이 구조로 다시 작성하면서 fallback 체인을 제거했다. 예전 코드는 이름 `auto테스트`로 사용자를 찾았는데, 로그인 계정과 이전 테스트 계정도 이름이 같아 엉뚱한 사용자를 바꿀 수 있었다. 지금은 등록한 아이디로만 찾고, 못 찾으면 바로 실패한다.
 
 MCP 러너는 Playwright locator 대신 스냅샷 `ref`를 쓴다. `browser_click` / `browser_type`은 `target`을 요구하고, ref 형식은 `e15` 또는 `f1e515`일 수 있다.
 
@@ -164,6 +164,7 @@ MCP 러너는 Playwright locator 대신 스냅샷 `ref`를 쓴다. `browser_clic
 | 디버깅 | 실패 시 `debug-*.png` + Playwright 영상으로 원인 추적 |
 | 2025-08-04 회귀 | `users_lifecycle` **미포함**(별도 검증) |
 | 2026-12-23 | 등록 흐름은 현행 모달 기준으로 통과. lifecycle은 현행 목록/상세 UI 미반영 |
+| 2026-12-29 | lifecycle을 현행 UI로 다시 작성. 스테이징에서 테스트 계정 1개로 등록부터 삭제까지 통과 |
 
 ---
 
@@ -172,7 +173,7 @@ MCP 러너는 Playwright locator 대신 스냅샷 `ref`를 쓴다. `browser_clic
 1. **원인**: `data-testid` 없는 Stage UI에서 단일 locator로는 DOM 변형을 커버할 수 없음.
 2. **2025 해결**: 우선순위 fallback 체인 + 시도별 로그 + 실패 스크린샷.
 3. **2026 교훈**: 같은 화면에 `추가`가 두 개이거나, 메뉴 이름이 인접 줄에 있으면 **범위와 같은 줄 매칭**이 먼저다. fallback을 늘리기 전에 클릭 대상의 부모 영역을 고정한다.
-4. **장기**: `getByRole`·`data-testid` 협의가 근본 해결책. lifecycle은 현행 UI를 다시 확인한 뒤 재개한다.
+4. **장기**: `getByRole`·`data-testid` 협의가 근본 해결책. 계정을 바꾸는 단계에는 fallback을 쓰지 않는다.
 
 ---
 
@@ -180,10 +181,10 @@ MCP 러너는 Playwright locator 대신 스냅샷 `ref`를 쓴다. `browser_clic
 
 | 파일 | 역할 |
 |------|------|
-| `playwright-test-e2e/tests/agent-studio-users-test.spec.js` | 사용자 목록 `+ 추가`, 모달 입력. lifecycle fallback은 같은 파일에 유지 |
+| `playwright-test-e2e/tests/agent-studio-users-test.spec.js` | 사용자 목록 `+ 추가`, 모달 입력. lifecycle은 등록한 아이디로 카드를 찾아 ⋮ 메뉴 실행 |
 | `playwright-mcp-e2e/src/mcp/browser.js` | 톱니바퀴, `조직 관리`, 사용자 목록 `추가`, 모달 입력 |
 | `playwright-mcp-e2e/src/mcp/snapshot.js` | 같은 줄 `ref` 매칭, `사용자 목록` 이후 `ref` 검색 |
-| `test-data/users-test-scenarios.csv` | 등록·유효성 Step. `users_03_02` 이후는 이전 상세 UI 문구 |
+| `test-data/users-test-scenarios.csv` | 등록·유효성 Step. `users_03_02` 이후는 ⋮ 메뉴·확인창 문구 |
 
 ---
 

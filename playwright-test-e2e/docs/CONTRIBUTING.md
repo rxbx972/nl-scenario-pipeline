@@ -55,7 +55,7 @@ test('users_XX_YY: 설명', async ({ page }) => {
 MCP 탐색 → CSV → spec → 회귀 실행 순서는 [mcp-workflow.md#ui-변경-후-갱신-순서](mcp-workflow.md#ui-변경-후-갱신-순서)를 따릅니다. 추가로 아래를 확인하세요.
 
 - `test-data.json` — 검증 메시지 문구가 현행 UI와 일치하는지
-- 미구현 시나리오 — `users_03_02` ~ `users_05_01`, `users_lifecycle` 재개 여부
+- `users_lifecycle` — 사용자 목록 카드의 ⋮ 메뉴와 확인창 문구가 현행 UI와 일치하는지
 
 ## 로컬 실행
 
